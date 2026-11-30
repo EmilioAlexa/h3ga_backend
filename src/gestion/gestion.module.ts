@@ -6,6 +6,7 @@ import { FormatosInstitucionalesController } from './formatos-institucionales/fo
 
 import { AgendaModule } from './agenda/agenda.module';
 import { AvisosModule } from './avisos/avisos.module';
+import { EtapasModule } from './etapas/etapas.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
@@ -17,6 +18,7 @@ import { ServiciosComplementariosModule } from './servicios-complementarios/serv
   imports: [
     AgendaModule,
     AvisosModule,
+    EtapasModule,
     GestionAuxiliaresModule,
     GestionDocumentalModule,
     DashboardModule,
