@@ -4,10 +4,11 @@
 //     node scripts/postman/avisos/sembrar.mjs --semilla <semilla.json> --entorno <entorno.json> [--base-url http://localhost:3000/api]
 //   DATABASE_URL=... node scripts/postman/avisos/sembrar.mjs --limpiar <semilla.json>
 //
-// Crea usuarios de prueba por rol (con contraseñas aleatorias de esta corrida), clientes, una etapa con
-// compromiso (PATCH de etapa aún no existe en este repo) y 1,000 citas para el asesor 1 (las que exige
-// GET /agenda, RNF-01). La cita a dos días ya no se siembra: la crea POST /agenda. Escribe dos archivos que NO deben guardarse en el repositorio: la semilla (ids, para
-// limpiar y para la colección) y el entorno de Newman (correos y contraseñas de esta corrida).
+// Crea usuarios de prueba por rol (con contraseñas aleatorias de esta corrida), dos clientes del asesor 1 SIN
+// etapas (GET /clientes/:id/etapas las crea la primera vez) y 1,000 citas para el asesor 1 (las que exige
+// GET /agenda, RNF-01). La cita a dos días la crea POST /agenda y el compromiso de la etapa 5, PATCH de etapas.
+// Escribe dos archivos que NO deben guardarse en el repositorio: la semilla (ids, para limpiar y para la
+// colección) y el entorno de Newman (correos y contraseñas de esta corrida).
 //
 // Solo corre contra una base local cuyo nombre contenga "test". Solo borra lo que creó (por id).
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -45,13 +46,16 @@ async function limpiar(ruta) {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    // Incluye las citas que creó POST /agenda durante la corrida (por cliente sembrado), no solo las sembradas.
+    // Incluye lo que crearon las pruebas en los clientes sembrados: citas (POST /agenda) y etapas con su historial
+    // (GET /clientes/:id/etapas las crea; PATCH las modifica), con sus avisos.
     await c.query(
-      'DELETE FROM avisos WHERE etapa_tramite_id = ANY($1::uuid[]) OR evento_id IN (SELECT id FROM eventos_agenda WHERE cliente_id = ANY($2::uuid[]))',
-      [s.ids.etapas, s.ids.clientes],
+      `DELETE FROM avisos WHERE etapa_tramite_id IN (SELECT id FROM etapas_tramite WHERE cliente_id = ANY($1::uuid[]))
+          OR evento_id IN (SELECT id FROM eventos_agenda WHERE cliente_id = ANY($1::uuid[]))`,
+      [s.ids.clientes],
     );
+    await c.query('DELETE FROM etapas_tramite_historial WHERE etapa_tramite_id IN (SELECT id FROM etapas_tramite WHERE cliente_id = ANY($1::uuid[]))', [s.ids.clientes]);
     await c.query('DELETE FROM eventos_agenda WHERE cliente_id = ANY($1::uuid[])', [s.ids.clientes]);
-    await c.query('DELETE FROM etapas_tramite WHERE id = ANY($1::uuid[])', [s.ids.etapas]);
+    await c.query('DELETE FROM etapas_tramite WHERE cliente_id = ANY($1::uuid[])', [s.ids.clientes]);
     await c.query('DELETE FROM cliente_auxiliares WHERE id = ANY($1::uuid[])', [s.ids.autorizaciones]);
     await c.query('DELETE FROM clientes WHERE id = ANY($1::uuid[])', [s.ids.clientes]);
     await c.query('DELETE FROM usuarios WHERE id = ANY($1::uuid[])', [s.ids.usuarios]);
@@ -69,13 +73,10 @@ async function limpiar(ruta) {
 
 async function sembrar(rutaSemilla, rutaEntorno, baseUrl) {
   const prefijo = `AVINEWMAN-${randomUUID().slice(0, 8)}`;
-  const ids = { roles: [], usuarios: [], clientes: [], etapas: [], eventos: [], autorizaciones: [], pasos: [] };
+  const ids = { roles: [], usuarios: [], clientes: [], eventos: [], autorizaciones: [], pasos: [] };
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    const estatus = (await c.query("SELECT id FROM estatus_tramite WHERE nombre = 'En proceso asesor'")).rows[0];
-    if (!estatus) throw new Error('Falta el estatus de trámite "En proceso asesor".');
-
     const pasoId = {};
     for (let numero = 0; numero < PASOS.length; numero++) {
       const existente = (await c.query('SELECT id FROM etapas_proceso WHERE numero_paso = $1', [numero])).rows[0];
@@ -135,15 +136,9 @@ async function sembrar(rutaSemilla, rutaEntorno, baseUrl) {
     );
 
     const fechaA2Dias = fechaCancun(2);
-    const etapa5Id = (
-      await c.query(
-        `INSERT INTO etapas_tramite (cliente_id, etapa_id, estatus_id, avance_porcentaje, accion_a_realizar, fecha_compromiso)
-         VALUES ($1, $2, $3, 40, 'Entregar constancia ficticia', $4) RETURNING id`,
-        [clienteId, pasoId[5], estatus.id, fechaA2Dias],
-      )
-    ).rows[0].id;
-    ids.etapas.push(etapa5Id);
-
+    // Sin etapas: GET /clientes/:id/etapas las crea la primera vez (asegurarEtapasDeCliente), igual que el alta de
+    // Isaac. `clienteExistenteId` es el cliente que usa la carpeta 10 (el "ya cargado" de Isaac).
+    const clienteExistenteId = await cliente(usuario.asesor1, 'cliente-existente');
     const masivos = (
       await c.query(
         `INSERT INTO eventos_agenda (asesor_id, cliente_id, fecha, hora, motivo, estatus)
@@ -155,9 +150,9 @@ async function sembrar(rutaSemilla, rutaEntorno, baseUrl) {
     ids.eventos.push(...masivos.map((f) => f.id));
 
     await c.query('COMMIT');
-    writeFileSync(rutaSemilla, JSON.stringify({ prefijo, clienteId, etapa5Id, fechaA2Dias, ids }, null, 2));
+    writeFileSync(rutaSemilla, JSON.stringify({ prefijo, clienteId, clienteExistenteId, fechaA2Dias, ids }, null, 2));
     writeFileSync(rutaEntorno, JSON.stringify({ name: `Avisos ${prefijo}`, values: entorno }, null, 2));
-    console.log(`Sembrado ${prefijo}: ${ids.usuarios.length} usuarios, ${ids.clientes.length} clientes, 1 etapa y ${ids.eventos.length} citas masivas (fecha ${fechaA2Dias}).`);
+    console.log(`Sembrado ${prefijo}: ${ids.usuarios.length} usuarios, ${ids.clientes.length} clientes y ${ids.eventos.length} citas masivas (fecha ${fechaA2Dias}).`);
   } catch (error) {
     await c.query('ROLLBACK');
     throw error;
