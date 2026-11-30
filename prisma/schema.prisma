@@ -992,6 +992,7 @@ model etapas_tramite {
   documentos                  documentos_clientes[]
 
   @@unique([cliente_id, etapa_id], map: "uq_etapas_tramite_cliente_etapa")
+  @@index([fecha_compromiso], map: "idx_etapas_tramite_fecha_compromiso")
 }
 
 model etapas_tramite_historial {
@@ -1019,6 +1020,8 @@ model eventos_agenda {
   avisos     avisos[]
   usuarios   usuarios               @relation(fields: [asesor_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_eventos_agenda_asesor")
   clientes   clientes               @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_eventos_agenda_cliente")
+
+  @@index([fecha], map: "idx_eventos_agenda_fecha")
 }
 
 model grupos_principales {
