@@ -1016,6 +1016,9 @@ model eventos_agenda {
   hora       DateTime?              @db.Time(6)
   motivo     String?
   estatus    estatus_evento_agenda?
+  @@index([asesor_id], map: "idx_eventos_agenda_asesor_id")
+  @@index([cliente_id], map: "idx_eventos_agenda_cliente_id")
+
   avisos     avisos[]
   usuarios   usuarios               @relation(fields: [asesor_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_eventos_agenda_asesor")
   clientes   clientes               @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_eventos_agenda_cliente")
