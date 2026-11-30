@@ -982,6 +982,8 @@ model etapas_tramite {
   creado_el                   DateTime                     @default(now()) @db.Timestamptz(6)
   actualizado_el              DateTime                     @default(now()) @db.Timestamptz(6)
   motivo_rechazo              String?
+  @@index([etapa_id], map: "idx_etapas_tramite_etapa_id")
+  @@index([estatus_id], map: "idx_etapas_tramite_estatus_id")
   avisos                      avisos[]
   clientes                    clientes                     @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_etapas_tramite_cliente")
   estatus_tramite             estatus_tramite              @relation(fields: [estatus_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_etapas_tramite_estatus")
@@ -1003,6 +1005,11 @@ model etapas_tramite_historial {
   motivo_rechazo                                                                String?
   cambiado_por                                                                  String           @db.Uuid
   fecha_cambio                                                                  DateTime         @default(now()) @db.Timestamptz(6)
+  @@index([etapa_tramite_id], map: "idx_etapas_tramite_historial_etapa_tramite_id")
+  @@index([estatus_anterior_id], map: "idx_etapas_tramite_historial_estatus_anterior_id")
+  @@index([estatus_nuevo_id], map: "idx_etapas_tramite_historial_estatus_nuevo_id")
+  @@index([cambiado_por], map: "idx_etapas_tramite_historial_cambiado_por")
+  @@index([fecha_cambio], map: "idx_etapas_tramite_historial_fecha_cambio")
   estatus_tramite_etapas_tramite_historial_estatus_anterior_idToestatus_tramite estatus_tramite? @relation("etapas_tramite_historial_estatus_anterior_idToestatus_tramite", fields: [estatus_anterior_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_etapas_historial_estatus_anterior")
   estatus_tramite_etapas_tramite_historial_estatus_nuevo_idToestatus_tramite    estatus_tramite  @relation("etapas_tramite_historial_estatus_nuevo_idToestatus_tramite", fields: [estatus_nuevo_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_etapas_historial_estatus_nuevo")
   etapas_tramite                                                                etapas_tramite   @relation(fields: [etapa_tramite_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_etapas_historial_etapa_tramite")
