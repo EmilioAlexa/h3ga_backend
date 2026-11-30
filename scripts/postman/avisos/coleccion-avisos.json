@@ -1,0 +1,941 @@
+{
+  "info": {
+    "name": "H3GA — avisos (derivada de la colección de Isaac)",
+    "description": "Sub-colección con las 17 peticiones de avisos de la colección de pruebas integrales de Isaac, más el login de sus 4 roles y las pruebas de 403 del administrador financiero. Generada por scripts/postman/avisos/generar-coleccion.mjs; no edites la colección de Isaac. El rol supervisor de Isaac es el administrador de este repo. El ThrottlerGuard global de la API permite 5 solicitudes por minuto por IP: corre Newman con --delay-request 12500.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "00 Acceso",
+      "item": [
+        {
+          "name": "POST /auth/login (Supervisor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{supervisorCorreo}}\",\"contrasena\":\"{{supervisorContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenSupervisor', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idSupervisor', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor1', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor1', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor2Correo}}\",\"contrasena\":\"{{asesor2Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor2', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor2', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Auxiliar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{auxiliarCorreo}}\",\"contrasena\":\"{{auxiliarContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAuxiliar', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAuxiliar', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Administrador financiero)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{financieroCorreo}}\",\"contrasena\":\"{{financieroContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenFinanciero', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Matriz de acceso (avisos)",
+      "item": [
+        {
+          "name": "[asesor] GET /avisos | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] GET /avisos | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] GET /avisos | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[asesor] GET /avisos/:avisoId | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] GET /avisos/:avisoId | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] GET /avisos/:avisoId | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[asesor] PATCH /avisos/:avisoId/atender | esperado: supera los guards",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000/atender",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000",
+                "atender"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] PATCH /avisos/:avisoId/atender | esperado: supera los guards",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000/atender",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000",
+                "atender"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] PATCH /avisos/:avisoId/atender | esperado: supera los guards",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000/atender",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000",
+                "atender"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 Agenda y avisos",
+      "item": [
+        {
+          "name": "GET /avisos del Asesor 1 con 1,000 eventos sembrados",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae al menos 1,000 avisos', () => pm.expect(cuerpo.length).to.be.at.least(1000));",
+                  "pm.test('tiempo menor a 5 s (RNF-01)', () => pm.expect(pm.response.responseTime).to.be.below(5000));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /avisos: la cita a dos días genera su aviso",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "const aviso = cuerpo.find((a) => a.evento_id === pm.collectionVariables.get('eventoId'));",
+                  "pm.test('existe el aviso de la cita y está pendiente', () => { pm.expect(aviso).to.be.an('object'); pm.expect(aviso.tipo).to.eql('cita'); pm.expect(aviso.atendido).to.eql(false); });",
+                  "if (aviso) pm.collectionVariables.set('avisoId', aviso.id);",
+                  "pm.test('tiempo menor a 5 s (RNF-01)', () => pm.expect(pm.response.responseTime).to.be.below(5000));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /avisos/:id/atender",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/{{avisoId}}/atender",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "{{avisoId}}",
+                "atender"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('atendido por el Asesor 1', () => { pm.expect(cuerpo.atendido).to.eql(true); pm.expect(cuerpo.atendido_por).to.eql(pm.collectionVariables.get('idAsesor1')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /avisos/:id: ya está atendido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/{{avisoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "{{avisoId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('atendido', () => pm.expect(cuerpo.atendido).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /avisos: el compromiso de la etapa genera su aviso de trámite",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "const aviso = cuerpo.find((a) => a.etapa_tramite_id === pm.collectionVariables.get('etapa5Id'));",
+                  "pm.test('existe el aviso de trámite y está pendiente', () => { pm.expect(aviso).to.be.an('object'); pm.expect(aviso.tipo).to.eql('tramite'); pm.expect(aviso.atendido).to.eql(false); });",
+                  "if (aviso) pm.collectionVariables.set('avisoTramiteId', aviso.id);",
+                  "pm.test('tiempo menor a 5 s (RNF-01)', () => pm.expect(pm.response.responseTime).to.be.below(5000));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /avisos/:id/atender (trámite)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/{{avisoTramiteId}}/atender",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "{{avisoTramiteId}}",
+                "atender"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('atendido', () => pm.expect(cuerpo.atendido).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /avisos sin token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10 Consultas clave",
+      "item": [
+        {
+          "name": "GET /avisos (Supervisor)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('es una lista', () => pm.expect(cuerpo).to.be.an('array'));",
+                  "pm.test('tiempo menor a 5 s (RNF-01)', () => pm.expect(pm.response.responseTime).to.be.below(5000));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "11 Administrador financiero (nuevas de este repo)",
+      "item": [
+        {
+          "name": "[financiero] GET /avisos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[financiero] GET /avisos/:avisoId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[financiero] PATCH /avisos/:avisoId/atender",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/avisos/00000000-0000-4000-8000-000000000000/atender",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "avisos",
+                "00000000-0000-4000-8000-000000000000",
+                "atender"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

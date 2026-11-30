@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, categoria_tramite } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { reabrirAvisoAtendido } from '../avisos/alerta';
 import { QueryProcesoFinalClientesDto } from './dto/query-proceso-final-clientes.dto';
 import { UpdateProcesoFinalEtapaDto } from './dto/update-proceso-final-etapa.dto';
 import { UpsertProcesoFinalDatosInstitucionalesDto } from './dto/upsert-proceso-final-datos-institucionales.dto';
@@ -240,6 +241,12 @@ export class ProcesoFinalService {
 
     return this.prisma.$transaction(async (tx) => {
       const actualizada = await tx.etapas_tramite.update({ where: { id: etapaId }, data, select: etapaSelect });
+      // Un compromiso movido a un día cuya alerta ya existía y estaba atendida la deja pendiente otra vez;
+      // el cambio de fecha y la reapertura van en la misma transacción.
+      const fechaNueva = data.fecha_compromiso;
+      if (fechaNueva instanceof Date && fechaNueva.getTime() !== etapa.fecha_compromiso?.getTime()) {
+        await reabrirAvisoAtendido(tx, { etapaTramiteId: etapaId }, fechaNueva.toISOString().slice(0, 10));
+      }
       if (cambioEstatus) {
         await tx.etapas_tramite_historial.create({
           data: {
