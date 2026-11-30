@@ -583,6 +583,7 @@ model tipos_asesor {
   activo                            Boolean                             @default(true)
   configuracion_comisiones_obsoleta configuracion_comisiones_obsoleta[]
   esquemas_dispersion               esquemas_dispersion[]
+  usuarios                          usuarios[]
 }
 
 model tipos_cobro {
@@ -621,6 +622,7 @@ model usuarios {
   activo                                                                            Boolean                               @default(true)
   fecha_creacion                                                                    DateTime                              @default(now()) @db.Timestamptz(6)
   password_hash                                                                     String?
+  tipo_asesor_id                                                                    Int?                                  @db.SmallInt
   avisos                                                                            avisos[]
   clientes                                                                          clientes[]
   comisiones                                                                        comisiones[]
@@ -665,6 +667,9 @@ model usuarios {
   versiones_documento_versiones_documento_subido_porTousuarios                      versiones_documento[]                 @relation("versiones_documento_subido_porTousuarios")
   password_reset_codes                                                              password_reset_codes[]
   servicios_complementarios_historial                                               servicios_complementarios_historial[]
+  tipos_asesor                                                                      tipos_asesor?                         @relation(fields: [tipo_asesor_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_usuarios_tipo_asesor")
+
+  @@index([tipo_asesor_id], map: "idx_usuarios_tipo_asesor_id")
 }
 
 model afore {
@@ -800,6 +805,7 @@ model diagnostico_especializado {
   usuarios                              usuarios                                @relation(fields: [asesor_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_diagnostico_asesor")
   clientes                              clientes                                @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_diagnostico_cliente")
   diagnostico_estrategias_recomendadas  diagnostico_estrategias_recomendadas[]
+  diagnostico_documentos                diagnostico_documentos[]
   diagnostico_inconsistencias_generales diagnostico_inconsistencias_generales[]
   diagnostico_objetivos                 diagnostico_objetivos[]
   diagnostico_objetivos_m10             diagnostico_objetivos_m10[]
@@ -810,6 +816,23 @@ model diagnostico_especializado {
   modalidades_aplicacion                modalidades_aplicacion[]
   plan_accion                           plan_accion[]
   situacion_patrimonial                 situacion_patrimonial?
+}
+
+model diagnostico_documentos {
+  diagnostico_id             String                     @db.Uuid
+  tipo_documento_id          Int                        @db.SmallInt
+  recibido                   Boolean?
+  observaciones              String?
+  diagnostico_especializado  diagnostico_especializado  @relation(fields: [diagnostico_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_diagnostico_documentos_diagnostico")
+  tipo_documento_diagnostico tipo_documento_diagnostico @relation(fields: [tipo_documento_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_diagnostico_documentos_tipo")
+
+  @@id([diagnostico_id, tipo_documento_id])
+}
+
+model tipo_documento_diagnostico {
+  id                     Int                      @id @default(autoincrement()) @db.SmallInt
+  nombre                 String                   @unique
+  diagnostico_documentos diagnostico_documentos[]
 }
 
 model diagnostico_estrategias_recomendadas {
@@ -906,8 +929,11 @@ model escenario_pension {
   beneficio_a_15_anios         Decimal?                  @db.Decimal(12, 2)
   salario_modalidad_40         Decimal?                  @db.Decimal(10, 2)
   meses_modalidad_40           Int?                      @db.SmallInt
+  meses_modalidad_10           Int?                      @db.SmallInt
   costo_mensual_estimado       Decimal?                  @db.Decimal(12, 2)
   diagnostico_especializado    diagnostico_especializado @relation(fields: [diagnostico_f1_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_escenario_pension_diagnostico")
+
+  @@unique([diagnostico_f1_id, orden], map: "uq_escenario_pension_orden")
 }
 
 model estatus_tramite {
