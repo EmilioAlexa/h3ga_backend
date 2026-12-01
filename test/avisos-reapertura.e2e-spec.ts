@@ -10,10 +10,9 @@ import { PrismaService } from '../src/database/prisma.service';
 import { reabrirAvisoAtendido } from '../src/gestion/avisos/alerta';
 
 // Reapertura de avisos atendidos al mover el compromiso de una etapa o de una cita (CP-193 a CP-197 del backend
-// de Isaac). Las citas se mueven por HTTP con PATCH /api/agenda/:id (CP-194, CP-195 y la parte de cita de CP-197).
-// Las etapas todavía no tienen módulo propio en este repo: se prueba la función directamente y a través del
-// gancho de proceso-final (pasos 8 a 14); CP-196 y la parte de etapa de CP-197 por PATCH genérico de etapas
-// quedan pendientes hasta portar ese módulo.
+// de Isaac). Las citas se mueven por HTTP con PATCH /api/agenda/:id (CP-194, CP-195 y la parte de cita de CP-197) y
+// las etapas con PATCH /api/clientes/:id/etapas/:id (CP-196 y la parte de etapa de CP-197, en el paso 5, fuera del
+// rango de proceso-final). Además se prueba la función directamente y a través del gancho de proceso-final.
 jest.setTimeout(120_000);
 
 const prefix = `AVRE2E-${randomUUID().slice(0, 12)}`;
@@ -30,6 +29,8 @@ describe('Reapertura de avisos atendidos', () => {
   let tokenAsesor: string;
   let estatusEnProceso: number;
   let pasoOcho: number;
+  let pasoCinco: number;
+  let estatusBloqueado: number;
 
   const avisosPrevios = new Set<string>();
   const roleIds: number[] = [];
@@ -57,9 +58,9 @@ describe('Reapertura de avisos atendidos', () => {
     clienteIds.push(fila.id);
     return fila.id;
   }
-  async function etapa(clienteId: string, fecha: string) {
+  async function etapa(clienteId: string, fecha: string, etapaCatalogoId = pasoOcho) {
     const fila = await prisma.etapas_tramite.create({
-      data: { cliente_id: clienteId, etapa_id: pasoOcho, estatus_id: estatusEnProceso, avance_porcentaje: 40, fecha_compromiso: new Date(fecha) },
+      data: { cliente_id: clienteId, etapa_id: etapaCatalogoId, estatus_id: estatusEnProceso, avance_porcentaje: 40, fecha_compromiso: new Date(fecha) },
     });
     etapaIds.push(fila.id);
     return fila.id;
@@ -103,6 +104,19 @@ describe('Reapertura de avisos atendidos', () => {
       pasoOcho = nueva.id;
       pasosCreados.push(nueva.id);
     }
+
+    // Etapa 5 (Estrategia Modalidad 10): la usan CP-196 y CP-197 por el PATCH genérico de etapas (fuera del rango de
+    // proceso-final); se siembra si falta.
+    const cinco = await prisma.etapas_proceso.findUnique({ where: { numero_paso: 5 } });
+    if (cinco) pasoCinco = cinco.id;
+    else {
+      const nueva = await prisma.etapas_proceso.create({ data: { numero_paso: 5, nombre: 'Estrategia Modalidad 10' } });
+      pasoCinco = nueva.id;
+      pasosCreados.push(nueva.id);
+    }
+    const bloqueado = await prisma.estatus_tramite.findFirst({ where: { nombre: 'Bloqueado' } });
+    if (!bloqueado) throw new Error('Falta el estatus "Bloqueado"');
+    estatusBloqueado = bloqueado.id;
 
     let rol = await prisma.roles.findUnique({ where: { nombre: 'asesor' } });
     if (!rol) {
@@ -223,6 +237,67 @@ describe('Reapertura de avisos atendidos', () => {
     await prisma.clientes.update({ where: { id: c }, data: { pausado: false } });
 
     await patch(`/api/agenda/${randomUUID()}`).send({ fecha: D }).expect(404);
+  });
+
+  it('CP-196 mover fecha_compromiso de una etapa (PATCH /api/clientes/:id/etapas/:id) a un día cuya alerta ya existía y estaba atendida la deja pendiente; otras fechas intactas', async () => {
+    const c = await cliente('cp196');
+    const et = await etapa(c, D, pasoCinco);
+    const ruta = `/api/clientes/${c}/etapas/${et}`;
+
+    fijarHora('2026-11-10T09:00:00');
+    const [a] = await listar(c);
+    await patch(`/api/avisos/${a.id}/atender`).expect(200);
+
+    // A D2: la alerta del 13 no existía; el aviso del 10 sigue atendido (otra fecha).
+    await patch(ruta).send({ fecha_compromiso: D2 }).expect(200);
+    expect((await aviso(a.id)).atendido).toBe(true);
+    fijarHora('2026-11-11T09:00:00');
+    expect(await listar(c)).toHaveLength(0); // la alerta de D2 empieza el 13: todavía no hay aviso vigente
+    fijarHora('2026-11-13T09:00:00');
+    const [b] = await listar(c);
+    expect(b.id).not.toBe(a.id);
+    expect((await prisma.avisos.findUniqueOrThrow({ where: { id: b.id } })).fecha_alerta.toISOString()).toBe('2026-11-13T05:00:00.000Z');
+    await patch(`/api/avisos/${b.id}/atender`).expect(200);
+
+    // Sin cambio de fecha (mismo valor o solo la acción): los avisos atendidos siguen atendidos.
+    await patch(ruta).send({ fecha_compromiso: D2, accion_a_realizar: 'x' }).expect(200);
+    await patch(ruta).send({ accion_a_realizar: 'y' }).expect(200);
+    const filas = await prisma.avisos.findMany({ where: { etapa_tramite_id: et }, orderBy: { fecha_alerta: 'asc' } });
+    expect(filas.map((f) => f.atendido)).toEqual([true, true]);
+
+    // Regresa al 12/11: se reabre solo la alerta del 10/11.
+    await patch(ruta).send({ fecha_compromiso: D }).expect(200);
+    const despues = await prisma.avisos.findMany({ where: { etapa_tramite_id: et }, orderBy: { fecha_alerta: 'asc' } });
+    expect(despues.map((f) => f.fecha_alerta.toISOString())).toEqual(['2026-11-10T05:00:00.000Z', '2026-11-13T05:00:00.000Z']);
+    expect(despues[0]).toMatchObject({ atendido: false, atendido_por: null, fecha_atencion: null });
+    expect(despues[1]).toMatchObject({ atendido: true, atendido_por: asesor });
+    fijarHora('2026-11-10T09:00:00');
+    expect((await listar(c)).filter((x) => !x.atendido).map((x) => x.id)).toEqual([a.id]);
+  });
+
+  it('CP-197 (etapa) un cambio rechazado (400) o de un cliente pausado (409) no reabre el aviso atendido', async () => {
+    const c = await cliente('cp197-etapa');
+    const et = await etapa(c, D, pasoCinco);
+    const ruta = `/api/clientes/${c}/etapas/${et}`;
+    fijarHora('2026-11-10T09:00:00');
+    const [a] = await listar(c);
+    await patch(`/api/avisos/${a.id}/atender`).expect(200);
+    await patch(ruta).send({ fecha_compromiso: D2 }).expect(200);
+
+    // Mover otra vez a la fecha atendida pero con un estatus Bloqueado SIN motivo: 400 y nada cambia.
+    const mala = await patch(ruta).send({ fecha_compromiso: D, estatus_id: estatusBloqueado }).expect(400);
+    expect(JSON.stringify(mala.body.message)).toContain('motivo_rechazo');
+    expect((await aviso(a.id)).atendido).toBe(true);
+    expect((await prisma.etapas_tramite.findUniqueOrThrow({ where: { id: et } })).fecha_compromiso?.toISOString().slice(0, 10)).toBe(D2);
+
+    // Con el cliente pausado: 409 y tampoco se reabre.
+    await prisma.clientes.update({ where: { id: c }, data: { pausado: true } });
+    await patch(ruta).send({ fecha_compromiso: D }).expect(409);
+    expect((await aviso(a.id)).atendido).toBe(true);
+    await prisma.clientes.update({ where: { id: c }, data: { pausado: false } });
+
+    // Una etapa inexistente da 404.
+    await patch(`/api/clientes/${c}/etapas/${randomUUID()}`).send({ fecha_compromiso: D }).expect(404);
   });
 
   it('reabrir directo (cita): mover a un día cuya alerta ya existía y estaba atendida la deja pendiente; los avisos de otras fechas no se tocan', async () => {
