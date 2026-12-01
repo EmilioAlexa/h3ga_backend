@@ -5,9 +5,8 @@
 //   DATABASE_URL=... node scripts/postman/avisos/sembrar.mjs --limpiar <semilla.json>
 //
 // Crea usuarios de prueba por rol (con contraseñas aleatorias de esta corrida), clientes, una etapa con
-// compromiso y una cita a 2 días, y 1,000 citas más para el asesor 1 (RNF-01). Reemplaza a las peticiones de
-// preparación de la colección de Isaac que aún no tienen módulo en este repo (POST /agenda, GET /agenda,
-// PATCH de etapa). Escribe dos archivos que NO deben guardarse en el repositorio: la semilla (ids, para
+// compromiso (PATCH de etapa aún no existe en este repo) y 1,000 citas para el asesor 1 (las que exige
+// GET /agenda, RNF-01). La cita a dos días ya no se siembra: la crea POST /agenda. Escribe dos archivos que NO deben guardarse en el repositorio: la semilla (ids, para
 // limpiar y para la colección) y el entorno de Newman (correos y contraseñas de esta corrida).
 //
 // Solo corre contra una base local cuyo nombre contenga "test". Solo borra lo que creó (por id).
@@ -46,8 +45,12 @@ async function limpiar(ruta) {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    await c.query('DELETE FROM avisos WHERE etapa_tramite_id = ANY($1::uuid[]) OR evento_id = ANY($2::uuid[])', [s.ids.etapas, s.ids.eventos]);
-    await c.query('DELETE FROM eventos_agenda WHERE id = ANY($1::uuid[])', [s.ids.eventos]);
+    // Incluye las citas que creó POST /agenda durante la corrida (por cliente sembrado), no solo las sembradas.
+    await c.query(
+      'DELETE FROM avisos WHERE etapa_tramite_id = ANY($1::uuid[]) OR evento_id IN (SELECT id FROM eventos_agenda WHERE cliente_id = ANY($2::uuid[]))',
+      [s.ids.etapas, s.ids.clientes],
+    );
+    await c.query('DELETE FROM eventos_agenda WHERE cliente_id = ANY($1::uuid[])', [s.ids.clientes]);
     await c.query('DELETE FROM etapas_tramite WHERE id = ANY($1::uuid[])', [s.ids.etapas]);
     await c.query('DELETE FROM cliente_auxiliares WHERE id = ANY($1::uuid[])', [s.ids.autorizaciones]);
     await c.query('DELETE FROM clientes WHERE id = ANY($1::uuid[])', [s.ids.clientes]);
@@ -141,18 +144,6 @@ async function sembrar(rutaSemilla, rutaEntorno, baseUrl) {
     ).rows[0].id;
     ids.etapas.push(etapa5Id);
 
-    const evento = async (hora, motivo) => {
-      const fila = (
-        await c.query(
-          `INSERT INTO eventos_agenda (asesor_id, cliente_id, fecha, hora, motivo, estatus)
-           VALUES ($1, $2, $3, $4, $5, 'pendiente') RETURNING id`,
-          [usuario.asesor1, clienteId, fechaA2Dias, hora, motivo],
-        )
-      ).rows[0];
-      ids.eventos.push(fila.id);
-      return fila.id;
-    };
-    const eventoId = await evento('10:00', 'Cita integral ficticia');
     const masivos = (
       await c.query(
         `INSERT INTO eventos_agenda (asesor_id, cliente_id, fecha, hora, motivo, estatus)
@@ -164,9 +155,9 @@ async function sembrar(rutaSemilla, rutaEntorno, baseUrl) {
     ids.eventos.push(...masivos.map((f) => f.id));
 
     await c.query('COMMIT');
-    writeFileSync(rutaSemilla, JSON.stringify({ prefijo, clienteId, eventoId, etapa5Id, fechaA2Dias, ids }, null, 2));
+    writeFileSync(rutaSemilla, JSON.stringify({ prefijo, clienteId, etapa5Id, fechaA2Dias, ids }, null, 2));
     writeFileSync(rutaEntorno, JSON.stringify({ name: `Avisos ${prefijo}`, values: entorno }, null, 2));
-    console.log(`Sembrado ${prefijo}: ${ids.usuarios.length} usuarios, ${ids.clientes.length} clientes, 1 etapa y ${ids.eventos.length} citas (fecha ${fechaA2Dias}).`);
+    console.log(`Sembrado ${prefijo}: ${ids.usuarios.length} usuarios, ${ids.clientes.length} clientes, 1 etapa y ${ids.eventos.length} citas masivas (fecha ${fechaA2Dias}).`);
   } catch (error) {
     await c.query('ROLLBACK');
     throw error;

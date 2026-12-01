@@ -10,9 +10,10 @@ import { PrismaService } from '../src/database/prisma.service';
 import { reabrirAvisoAtendido } from '../src/gestion/avisos/alerta';
 
 // Reapertura de avisos atendidos al mover el compromiso de una etapa o de una cita (CP-193 a CP-197 del backend
-// de Isaac). Hoy este repo solo cambia fecha_compromiso en proceso-final (ahí está el gancho); agenda y etapas
-// aún no están portadas, así que CP-194 a CP-197 por HTTP quedan pendientes y aquí se prueba la función
-// directamente (citas y etapas) y a través del gancho real de proceso-final (etapas).
+// de Isaac). Las citas se mueven por HTTP con PATCH /api/agenda/:id (CP-194, CP-195 y la parte de cita de CP-197).
+// Las etapas todavía no tienen módulo propio en este repo: se prueba la función directamente y a través del
+// gancho de proceso-final (pasos 8 a 14); CP-196 y la parte de etapa de CP-197 por PATCH genérico de etapas
+// quedan pendientes hasta portar ese módulo.
 jest.setTimeout(120_000);
 
 const prefix = `AVRE2E-${randomUUID().slice(0, 12)}`;
@@ -63,9 +64,9 @@ describe('Reapertura de avisos atendidos', () => {
     etapaIds.push(fila.id);
     return fila.id;
   }
-  async function evento(clienteId: string, fecha: string) {
+  async function evento(clienteId: string, fecha: string, hora: string | null = null) {
     const fila = await prisma.eventos_agenda.create({
-      data: { asesor_id: asesor, cliente_id: clienteId, fecha: new Date(fecha), estatus: 'pendiente' },
+      data: { asesor_id: asesor, cliente_id: clienteId, fecha: new Date(fecha), hora: hora ? new Date(`1970-01-01T${hora}Z`) : null, estatus: 'pendiente' },
     });
     eventoIds.push(fila.id);
     return fila.id;
@@ -150,6 +151,78 @@ describe('Reapertura de avisos atendidos', () => {
     const avisos = await listar(c);
     expect(avisos).toHaveLength(1);
     expect((await prisma.avisos.findMany({ where: { evento_id: { in: [reagendada, cumplida] } } })).map((a) => a.evento_id)).toEqual([reagendada]);
+  });
+
+  it('CP-194 mover una cita (PATCH /api/agenda) a un día cuya alerta ya existía y estaba atendida la deja pendiente; los avisos de otras fechas no se tocan', async () => {
+    const c = await cliente('cp194');
+    const ev = await evento(c, D, '10:00:00');
+    const ruta = `/api/agenda/${ev}`;
+
+    fijarHora('2026-11-10T09:00:00');
+    const [avisoD] = await listar(c);
+    await patch(`/api/avisos/${avisoD.id}/atender`).expect(200);
+
+    // A D2: la alerta del 13 no existía; el aviso del 10 sigue atendido (otra fecha).
+    await patch(ruta).send({ fecha: D2 }).expect(200);
+    expect((await aviso(avisoD.id)).atendido).toBe(true);
+    fijarHora('2026-11-13T09:00:00');
+    const [avisoD2] = await listar(c);
+    expect(avisoD2.id).not.toBe(avisoD.id);
+    await patch(`/api/avisos/${avisoD2.id}/atender`).expect(200);
+
+    // Sin cambio de fecha ni hora (mismo valor, otro campo o hora con segundos): nada se reabre.
+    await patch(ruta).send({ fecha: D2, motivo: 'Otro motivo' }).expect(200);
+    await patch(ruta).send({ hora: '10:00:00' }).expect(200);
+    expect((await aviso(avisoD2.id)).atendido).toBe(true);
+    expect((await aviso(avisoD.id)).atendido).toBe(true);
+
+    // Regresa a D: se reabre solo la alerta del 10; la del 13 sigue atendida.
+    await patch(ruta).send({ fecha: D }).expect(200);
+    const reabierto = await aviso(avisoD.id);
+    expect(reabierto).toMatchObject({ atendido: false, atendido_por: null, fecha_atencion: null });
+    expect((await aviso(avisoD2.id)).atendido).toBe(true);
+    fijarHora('2026-11-10T09:00:00');
+    expect((await listar(c)).map((a) => [a.id, a.atendido])).toEqual([[avisoD.id, false]]);
+  });
+
+  it('CP-195 cambiar solo la hora de la cita reabre su aviso atendido; un PATCH sin cambio de fecha ni hora, o con otro campo, no lo reabre', async () => {
+    const c = await cliente('cp195');
+    const ev = await evento(c, D, '10:00:00');
+    const ruta = `/api/agenda/${ev}`;
+    fijarHora('2026-11-10T09:00:00');
+    const [a] = await listar(c);
+    await patch(`/api/avisos/${a.id}/atender`).expect(200);
+    const atendido = async () => (await aviso(a.id)).atendido;
+
+    // La misma fecha y hora (10:00), solo el motivo o el estatus: sigue atendido.
+    await patch(ruta).send({ motivo: 'Otro motivo', hora: '10:00' }).expect(200);
+    await patch(ruta).send({ fecha: D }).expect(200);
+    await patch(ruta).send({ estatus: 'pendiente' }).expect(200);
+    expect(await atendido()).toBe(true);
+
+    // Otra hora: es un reagendado y el aviso vuelve a quedar pendiente.
+    await patch(ruta).send({ hora: '16:30', estatus: 'reagendado' }).expect(200);
+    expect(await atendido()).toBe(false);
+  });
+
+  it('CP-197 (cita) un cambio rechazado (400) o de un cliente pausado (409) no reabre el aviso atendido; un evento inexistente da 404', async () => {
+    const c = await cliente('cp197-cita');
+    const ev = await evento(c, D, '10:00:00');
+    fijarHora('2026-11-10T09:00:00');
+    const [a] = await listar(c);
+    await patch(`/api/avisos/${a.id}/atender`).expect(200);
+    await patch(`/api/agenda/${ev}`).send({ fecha: D2 }).expect(200);
+
+    // Regresar a D con una hora inválida: 400 y el aviso del 10 sigue atendido.
+    await patch(`/api/agenda/${ev}`).send({ fecha: D, hora: '99:99' }).expect(400);
+    expect((await aviso(a.id)).atendido).toBe(true);
+    // Con el cliente pausado: 409 y tampoco se reabre.
+    await prisma.clientes.update({ where: { id: c }, data: { pausado: true } });
+    await patch(`/api/agenda/${ev}`).send({ fecha: D }).expect(409);
+    expect((await aviso(a.id)).atendido).toBe(true);
+    await prisma.clientes.update({ where: { id: c }, data: { pausado: false } });
+
+    await patch(`/api/agenda/${randomUUID()}`).send({ fecha: D }).expect(404);
   });
 
   it('reabrir directo (cita): mover a un día cuya alerta ya existía y estaba atendida la deja pendiente; los avisos de otras fechas no se tocan', async () => {
