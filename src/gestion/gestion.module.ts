@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { FormatosInstitucionalesService } from './formatos-institucionales/formatos-institucionales.service';
 import { FormatosInstitucionalesController } from './formatos-institucionales/formatos-institucionales.controller';
 
+import { ClientesCatalogosModule } from './clientes/clientes-catalogos.module';
 import { AgendaModule } from './agenda/agenda.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
@@ -15,6 +16,7 @@ import { ServiciosComplementariosModule } from './servicios-complementarios/serv
 
 @Module({
   imports: [
+    ClientesCatalogosModule,
     AgendaModule,
     AvisosModule,
     GestionAuxiliaresModule,
