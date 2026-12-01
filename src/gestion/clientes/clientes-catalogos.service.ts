@@ -46,12 +46,15 @@ export class ClientesCatalogosService {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     exigirNoPausado(cliente);
     try {
-      await this.prisma.$transaction([
-        this.prisma.cliente_objetivos_especificos.deleteMany({ where: { cliente_id: cliente.id } }),
-        this.prisma.cliente_objetivos_especificos.createMany({
+      await this.prisma.$transaction(async (tx) => {
+        // Bloquea la fila del cliente: dos PUT simultáneos del mismo cliente se serializan (sin el bloqueo ambos
+        // borrarían e insertarían a la vez y chocarían en la llave primaria).
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "clientes" WHERE "id" = ${cliente.id}::uuid FOR UPDATE`);
+        await tx.cliente_objetivos_especificos.deleteMany({ where: { cliente_id: cliente.id } });
+        await tx.cliente_objetivos_especificos.createMany({
           data: objetivoIds.map((objetivo_id) => ({ cliente_id: cliente.id, objetivo_id })),
-        }),
-      ]);
+        });
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
         throw new BadRequestException('Algún objetivo específico no existe.');
