@@ -73,18 +73,21 @@ export class EtapasService {
   // Crea las etapas del cliente que falten: una por cada fila del catálogo etapas_proceso (con etapa_id del
   // catálogo, no con numero_paso), en estatus Por iniciar y con su avance fijo (10). Idempotente: si ya existen
   // todas no hace nada, y una carrera entre dos llamadas no duplica (único cliente_id + etapa_id con
-  // skipDuplicates). Devuelve cuántas creó.
-  async asegurarEtapasDeCliente(clienteId: string): Promise<number> {
+  // skipDuplicates). Devuelve cuántas creó. Con `tx` (el cliente de una transacción de Prisma) trabaja dentro de esa
+  // transacción en vez de usar la conexión normal: el alta del cliente la usa para que el cliente y sus etapas se
+  // confirmen o se reviertan juntos. Sin `tx` se comporta como siempre.
+  async asegurarEtapasDeCliente(clienteId: string, tx?: Prisma.TransactionClient): Promise<number> {
+    const db = tx ?? this.prisma;
     const [pasos, porIniciar, existentes] = await Promise.all([
-      this.prisma.etapas_proceso.findMany({ select: { id: true } }),
-      this.prisma.estatus_tramite.findFirst({ where: { nombre: 'Por iniciar' } }),
-      this.prisma.etapas_tramite.findMany({ where: { cliente_id: clienteId }, select: { etapa_id: true } }),
+      db.etapas_proceso.findMany({ select: { id: true } }),
+      db.estatus_tramite.findFirst({ where: { nombre: 'Por iniciar' } }),
+      db.etapas_tramite.findMany({ where: { cliente_id: clienteId }, select: { etapa_id: true } }),
     ]);
     const ya = new Set(existentes.map((e) => e.etapa_id));
     const faltantes = pasos.filter((p) => !ya.has(p.id));
     if (faltantes.length === 0) return 0;
     if (!porIniciar) throw new ConflictException('Falta el estatus de trámite "Por iniciar".');
-    const resultado = await this.prisma.etapas_tramite.createMany({
+    const resultado = await db.etapas_tramite.createMany({
       data: faltantes.map((p) => ({
         cliente_id: clienteId,
         etapa_id: p.id,
