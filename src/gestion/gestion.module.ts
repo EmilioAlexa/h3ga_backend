@@ -16,6 +16,7 @@ import { ModalidadesModule } from './modalidades/modalidades.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
 import { ClientesHistorialModule } from './clientes/clientes-historial.module';
+import { ClientesPdfModule } from './clientes/clientes-pdf.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { ClientesHistorialModule } from './clientes/clientes-historial.module';
     ModalidadesModule,
     ServiciosComplementariosModule,
     ClientesHistorialModule,
+    ClientesPdfModule,
   ],
   providers: [
     FormatosInstitucionalesService,
