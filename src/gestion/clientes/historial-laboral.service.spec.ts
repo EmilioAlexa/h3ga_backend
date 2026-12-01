@@ -25,7 +25,7 @@ function montar(opciones: { cliente?: { id: string; pausado: boolean } | null; h
   const prisma = {
     clientes: { findFirst: jest.fn().mockResolvedValue(cliente) },
     historial_laboral: {
-      findUnique: jest.fn().mockResolvedValue(historial),
+      findUnique: jest.fn().mockResolvedValue(historial && { cliente_id: CLIENTE, salario_promedio: null, activo: true, ...historial }),
       upsert: jest.fn().mockImplementation(({ create }) =>
         Promise.resolve({ id: HISTORIAL, ...create, salario_promedio: new Prisma.Decimal(create.salario_promedio) }),
       ),
@@ -50,6 +50,18 @@ describe('HistorialLaboralService', () => {
       await expect(service.guardarInformacionIssste(usuario(rol), CLIENTE, cuerpoIssste)).rejects.toBeInstanceOf(ForbiddenException);
       expect(prisma.clientes.findFirst).not.toHaveBeenCalled();
       expect(prisma.historial_laboral.upsert).not.toHaveBeenCalled();
+    });
+
+    it('el acceso depende del rol: asesor sus clientes, administrador todos', async () => {
+      const casos: Array<[string, unknown]> = [
+        ['asesor', { id: CLIENTE, asesor_id: ID }],
+        ['administrador', { id: CLIENTE }],
+      ];
+      for (const [rol, where] of casos) {
+        const { service, prisma } = montar();
+        await service.obtenerHistorialLaboral(usuario(rol), CLIENTE);
+        expect(prisma.clientes.findFirst.mock.calls[0][0].where).toEqual(where);
+      }
     });
 
     it('un cliente ajeno, inexistente o con un id que no es UUID da 404', async () => {
