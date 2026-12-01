@@ -14,6 +14,7 @@ import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
+import { ClientesHistorialModule } from './clientes/clientes-historial.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { ServiciosComplementariosModule } from './servicios-complementarios/serv
     ProcesoFinalModule,
     ModalidadesModule,
     ServiciosComplementariosModule,
+    ClientesHistorialModule,
   ],
   providers: [
     FormatosInstitucionalesService,
