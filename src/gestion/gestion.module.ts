@@ -5,6 +5,7 @@ import { FormatosInstitucionalesService } from './formatos-institucionales/forma
 import { FormatosInstitucionalesController } from './formatos-institucionales/formatos-institucionales.controller';
 
 import { ClientesCatalogosModule } from './clientes/clientes-catalogos.module';
+import { ClientesAltaModule } from './clientes/clientes-alta.module';
 import { AgendaModule } from './agenda/agenda.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { EtapasModule } from './etapas/etapas.module';
@@ -19,6 +20,7 @@ import { ClientesHistorialModule } from './clientes/clientes-historial.module';
 @Module({
   imports: [
     ClientesCatalogosModule,
+    ClientesAltaModule,
     AgendaModule,
     AvisosModule,
     EtapasModule,
