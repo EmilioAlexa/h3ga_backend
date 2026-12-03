@@ -10,6 +10,7 @@ import { ClientesLecturaModule } from './clientes/clientes-lectura.module';
 import { AgendaModule } from './agenda/agenda.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { EtapasModule } from './etapas/etapas.module';
+import { UsuariosRutaModule } from './usuarios-ruta/usuarios-ruta.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
@@ -27,6 +28,7 @@ import { ClientesPdfModule } from './clientes/clientes-pdf.module';
     AgendaModule,
     AvisosModule,
     EtapasModule,
+    UsuariosRutaModule,
     GestionAuxiliaresModule,
     GestionDocumentalModule,
     DashboardModule,
