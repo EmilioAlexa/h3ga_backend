@@ -18,6 +18,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
 import { ClientesHistorialModule } from './clientes/clientes-historial.module';
 import { ClientesPdfModule } from './clientes/clientes-pdf.module';
+import { SesionModule } from './sesion/sesion.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { ClientesPdfModule } from './clientes/clientes-pdf.module';
     ServiciosComplementariosModule,
     ClientesHistorialModule,
     ClientesPdfModule,
+    SesionModule,
   ],
   providers: [
     FormatosInstitucionalesService,
