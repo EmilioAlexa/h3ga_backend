@@ -6,6 +6,7 @@ import { FormatosInstitucionalesController } from './formatos-institucionales/fo
 
 import { ClientesCatalogosModule } from './clientes/clientes-catalogos.module';
 import { ClientesAltaModule } from './clientes/clientes-alta.module';
+import { ClientesLecturaModule } from './clientes/clientes-lectura.module';
 import { AgendaModule } from './agenda/agenda.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { EtapasModule } from './etapas/etapas.module';
@@ -22,6 +23,7 @@ import { ClientesPdfModule } from './clientes/clientes-pdf.module';
   imports: [
     ClientesCatalogosModule,
     ClientesAltaModule,
+    ClientesLecturaModule,
     AgendaModule,
     AvisosModule,
     EtapasModule,
