@@ -10,6 +10,7 @@ import { ClientesLecturaModule } from './clientes/clientes-lectura.module';
 import { AgendaModule } from './agenda/agenda.module';
 import { ContrasenaModule } from './contrasena/contrasena.module';
 import { AvisosModule } from './avisos/avisos.module';
+import { DocumentosClienteModule } from './documentos-cliente/documentos-cliente.module';
 import { EtapasModule } from './etapas/etapas.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
@@ -29,6 +30,7 @@ import { SesionModule } from './sesion/sesion.module';
     AgendaModule,
     ContrasenaModule,
     AvisosModule,
+    DocumentosClienteModule,
     EtapasModule,
     GestionAuxiliaresModule,
     GestionDocumentalModule,
