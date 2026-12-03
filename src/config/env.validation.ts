@@ -12,6 +12,7 @@ export const envValidationSchema = Join.object({
     JWT_SECRET: Join.string().min(32).required(),
 
     JWT_EXPIRES_IN: Join.string().default('1h'),
+    ALLOWED_ORIGINS: Join.string().allow('').default(''),
     SWAGGER_ENABLED: Join.string().valid('true', 'false').default('false'),
     CONTRACT_STORAGE_PROVIDER: Join.string().valid('local','s3').default('local'),
     CONTRACT_LOCAL_STORAGE_PATH: Join.string().min(1).default('./storage/contratos'),
