@@ -8,6 +8,7 @@ import { ClientesCatalogosModule } from './clientes/clientes-catalogos.module';
 import { ClientesAltaModule } from './clientes/clientes-alta.module';
 import { ClientesLecturaModule } from './clientes/clientes-lectura.module';
 import { AgendaModule } from './agenda/agenda.module';
+import { ContrasenaModule } from './contrasena/contrasena.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { EtapasModule } from './etapas/etapas.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
@@ -26,6 +27,7 @@ import { SesionModule } from './sesion/sesion.module';
     ClientesAltaModule,
     ClientesLecturaModule,
     AgendaModule,
+    ContrasenaModule,
     AvisosModule,
     EtapasModule,
     GestionAuxiliaresModule,
