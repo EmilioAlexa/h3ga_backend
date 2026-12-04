@@ -24,6 +24,7 @@ import { DiagnosticoAnalisisModule } from './diagnosticos/diagnostico-analisis.m
 import { DiagnosticoAvanceModule } from './diagnosticos/diagnostico-avance.module';
 import { UnificacionNssModule } from './tramites/unificacion-nss.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DiagnosticoPdfModule } from './diagnosticos/diagnostico-pdf.module';
 import { DiagnosticoCabeceraModule } from './diagnosticos/diagnostico-cabecera.module';
 import { CorreccionesLecturaModule } from './tramites/correcciones-lectura.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
@@ -46,6 +47,7 @@ import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecci
     GestionAuxiliaresModule,
     GestionDocumentalModule,
     DashboardModule,
+    DiagnosticoPdfModule,
     DiagnosticoCabeceraModule,
     CorreccionesLecturaModule,
     ProcesoFinalModule,
