@@ -44,6 +44,11 @@ const clienteListadoSelect = {
   apellido_materno: true,
   telefono: true,
   correo_electronico: true,
+  curp: true,
+} as const;
+
+const nombreAsesorSelect = {
+  nombre: true, apellido_paterno: true, apellido_materno: true,
 } as const;
 
 const clienteDetalleFinancieroSelect = {
@@ -78,7 +83,14 @@ export class ClientesService {
     const [data, total] = await Promise.all([
       this.prisma.clientes.findMany({
         where,
-        select: clienteListadoSelect,
+        select: {
+          ...clienteListadoSelect,
+          usuarios: { select: nombreAsesorSelect },
+          contratos: {
+            select: { servicios: { select: { nombre: true } } },
+            orderBy: [{ servicio_id: 'asc' }, { id: 'asc' }],
+          },
+        },
         skip,
         take: query.limit,
         orderBy: [
@@ -108,12 +120,11 @@ export class ClientesService {
         ? { id, asesor_id: currentUser.id }
         : { id };
 
-    const select =
-      currentUser.roles.nombre === 'administrador'
-        ? clienteDetalleAdministradorSelect
-        : currentUser.roles.nombre === 'asesor'
-          ? clienteDetalleAdministrativoSelect
-          : clienteDetalleFinancieroSelect;
+    const select = {
+      ...clienteDetalleAdministradorSelect,
+      usuarios: { select: nombreAsesorSelect },
+      _count: { select: { contratos: true } },
+    } as const;
 
     const cliente = await this.prisma.clientes.findUnique({ where, select });
 
@@ -128,7 +139,11 @@ export class ClientesService {
     createClienteDto: CreateClienteDto,
     currentUser: AuthenticatedUser,
   ) {
-    await this.ensureActiveAdvisor(currentUser);
+    await this.ensureActiveCreator(currentUser);
+    const isAdvisor = currentUser.roles.nombre === 'asesor';
+    if (isAdvisor && createClienteDto.asesor_id !== undefined) {
+      throw new ForbiddenException('El asesor se asigna desde la sesión autenticada');
+    }
 
     try {
       const data = {
@@ -144,13 +159,22 @@ export class ClientesService {
           domicilio: createClienteDto.domicilio,
           referido_por: createClienteDto.referido_por,
           observaciones_generales: createClienteDto.observaciones_generales,
-          asesor_id: currentUser.id,
+          asesor_id: isAdvisor ? currentUser.id : createClienteDto.asesor_id ?? null,
       };
       if (!createClienteDto.referido_por_cliente_id) {
+        if (!isAdvisor && data.asesor_id !== null) {
+          return await this.prisma.$transaction(async (tx) => {
+            await this.validateAssignmentTarget(tx, data.asesor_id!);
+            return tx.clientes.create({ data, select: clienteDetalleAdministradorSelect });
+          });
+        }
         return await this.prisma.clientes.create({ data, select: clienteDetalleAdministrativoSelect });
       }
       await this.ensureReferralFeatureReady();
       return await this.prisma.$transaction(async (tx) => {
+        if (!isAdvisor && data.asesor_id !== null) {
+          await this.validateAssignmentTarget(tx, data.asesor_id);
+        }
         const referidor = await tx.clientes.findUnique({
           where: { id: createClienteDto.referido_por_cliente_id! },
           select: { id: true, asesor_id: true },
@@ -180,12 +204,12 @@ export class ClientesService {
   ) {
     this.ensureCanUpdate(currentUser);
 
-    const { fecha_nacimiento, ...otrosCampos } = updateClienteDto;
+    const { fecha_nacimiento, asesor_id, ...otrosCampos } = updateClienteDto;
     const data = Object.fromEntries(
       Object.entries(otrosCampos).filter(([, value]) => value !== undefined),
     ) as Prisma.clientesUpdateManyMutationInput;
     if (fecha_nacimiento !== undefined) data.fecha_nacimiento = fechaPrisma(fecha_nacimiento);
-    if (Object.keys(data).length === 0) {
+    if (Object.keys(data).length === 0 && asesor_id === undefined) {
       throw new BadRequestException('Debe proporcionar al menos un campo');
     }
 
@@ -195,6 +219,10 @@ export class ClientesService {
         : { id };
 
     try {
+      if (asesor_id !== undefined) {
+        await this.updateAdvisor(id, asesor_id, data, currentUser);
+        return this.findOne(id, currentUser);
+      }
       const result = await this.prisma.clientes.updateMany({
         where,
         data,
@@ -207,6 +235,72 @@ export class ClientesService {
       return await this.findOne(id, currentUser);
     } catch (error) {
       this.handlePrismaError(error);
+    }
+  }
+
+  async listActiveAdvisors(user: AuthenticatedUser) {
+    this.ensureAdministrative(user);
+    return this.prisma.usuarios.findMany({
+      where: { activo: true, roles: { nombre: 'asesor' } },
+      select: { id: true, ...nombreAsesorSelect },
+      orderBy: [{ apellido_paterno: 'asc' }, { nombre: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  async setAdvisor(id: string, advisorId: string | null, user: AuthenticatedUser) {
+    this.ensureAdministrative(user);
+    await this.updateAdvisor(id, advisorId, {}, user);
+    return this.findOne(id, user);
+  }
+
+  private async updateAdvisor(
+    id: string,
+    advisorId: string | null,
+    changes: Prisma.clientesUncheckedUpdateManyInput,
+    user: AuthenticatedUser,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      // El alta contractual ya bloquea esta misma fila. La lectura posterior
+      // observa el contrato confirmado por el titular anterior del bloqueo.
+      const [client] = await tx.$queryRaw<Array<{ asesor_id: string | null }>>(
+        Prisma.sql`SELECT "asesor_id" FROM "clientes" WHERE "id" = ${id}::uuid
+          ${user.roles.nombre === 'asesor' ? Prisma.sql`AND "asesor_id" = ${user.id}::uuid` : Prisma.empty}
+          FOR UPDATE`,
+      );
+      if (!client) throw new NotFoundException('Cliente no encontrado');
+      const normalized = advisorId?.toLowerCase() ?? null;
+      if (normalized !== client.asesor_id) {
+        this.ensureAdministrative(user);
+        const contract = await tx.contratos.findFirst({
+          where: { cliente_id: id }, select: { id: true },
+        });
+        if (contract) {
+          throw new ConflictException({
+            codigo: 'CLIENTE_CON_CONTRATOS',
+            message: 'No es posible cambiar el asesor porque el cliente ya tiene contratos asociados',
+          });
+        }
+        if (normalized !== null) await this.validateAssignmentTarget(tx, normalized);
+        changes = { ...changes, asesor_id: normalized };
+      }
+      if (Object.keys(changes).length > 0) {
+        await tx.clientes.updateMany({ where: { id }, data: changes });
+      }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  private ensureAdministrative(user: AuthenticatedUser) {
+    if (!['administrador', 'administrador financiero'].includes(user.roles.nombre)) {
+      throw new ForbiddenException('No tienes permiso para asignar asesores');
+    }
+  }
+
+  private async validateAssignmentTarget(tx: Prisma.TransactionClient, id: string) {
+    const advisor = await tx.usuarios.findUnique({
+      where: { id }, select: { activo: true, roles: { select: { nombre: true } } },
+    });
+    if (!advisor?.activo || advisor.roles.nombre !== 'asesor') {
+      throw new BadRequestException('Selecciona un asesor activo y autorizado');
     }
   }
 
@@ -405,17 +499,15 @@ export class ClientesService {
   }
 
   private ensureCanUpdate(currentUser: AuthenticatedUser): void {
-    if (!['administrador', 'asesor'].includes(currentUser.roles.nombre)) {
+    if (!['administrador', 'administrador financiero', 'asesor'].includes(currentUser.roles.nombre)) {
       throw new ForbiddenException('No tienes acceso para modificar clientes');
     }
   }
 
-  private async ensureActiveAdvisor(
+  private async ensureActiveCreator(
     currentUser: AuthenticatedUser,
   ): Promise<void> {
-    if (currentUser.roles.nombre !== 'asesor') {
-      throw new ForbiddenException('Solo un asesor puede registrar clientes');
-    }
+    this.ensureCanRead(currentUser);
 
     const user = await this.prisma.usuarios.findUnique({
       where: { id: currentUser.id },
@@ -429,8 +521,8 @@ export class ClientesService {
       throw new UnauthorizedException('La sesión del usuario no es válida');
     }
 
-    if (user.roles.nombre !== 'asesor') {
-      throw new ForbiddenException('Solo un asesor puede registrar clientes');
+    if (user.roles.nombre !== currentUser.roles.nombre) {
+      throw new ForbiddenException('El rol de la sesión no coincide con el usuario');
     }
   }
 
