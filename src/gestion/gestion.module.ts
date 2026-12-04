@@ -19,6 +19,7 @@ import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
 import { DiagnosticoListasModule } from './diagnosticos/diagnostico-listas.module';
 import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
+import { DiagnosticoPatrimonialModule } from './diagnosticos/diagnostico-patrimonial.module';
 import { DiagnosticoAnalisisModule } from './diagnosticos/diagnostico-analisis.module';
 import { DiagnosticoAvanceModule } from './diagnosticos/diagnostico-avance.module';
 import { UnificacionNssModule } from './tramites/unificacion-nss.module';
@@ -51,6 +52,7 @@ import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecci
     DiagnosticoListasModule,
     CorreccionesEscrituraModule,
     ModalidadesModule,
+    DiagnosticoPatrimonialModule,
     DiagnosticoAnalisisModule,
     DiagnosticoAvanceModule,
     UnificacionNssModule,
