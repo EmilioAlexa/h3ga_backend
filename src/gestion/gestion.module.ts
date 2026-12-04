@@ -16,6 +16,7 @@ import { UsuariosRutaModule } from './usuarios-ruta/usuarios-ruta.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
+import { DiagnosticoListasModule } from './diagnosticos/diagnostico-listas.module';
 import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
 import { UnificacionNssModule } from './tramites/unificacion-nss.module';
@@ -44,6 +45,7 @@ import { SesionModule } from './sesion/sesion.module';
     DiagnosticoCabeceraModule,
     CorreccionesLecturaModule,
     ProcesoFinalModule,
+    DiagnosticoListasModule,
     CorreccionesEscrituraModule,
     ModalidadesModule,
     UnificacionNssModule,
