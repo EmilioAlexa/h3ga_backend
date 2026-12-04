@@ -11,6 +11,7 @@ import { PrismaService } from '../database/prisma.service';
 import { CreateClienteDto } from './dto/create-cliente.dto';
 import { QueryClientesDto } from './dto/query-clientes.dto';
 import { UpdateClienteDto } from './dto/update-cliente.dto';
+import { esCurpDuplicada, MENSAJE_CURP_DUPLICADA } from './curp-duplicada';
 import { fechaIngresoActualPrisma, fechaPrisma } from './dto/cliente-validaciones';
 
 type AuthenticatedUser = {
@@ -457,6 +458,8 @@ export class ClientesService {
   }
 
   private handlePrismaError(error: unknown): never {
+    if (esCurpDuplicada(error)) throw new ConflictException(MENSAJE_CURP_DUPLICADA);
+
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (error.code === 'P2000') {
         throw new BadRequestException(
