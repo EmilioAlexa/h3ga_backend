@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiExtraModels,
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiConflictResponse,
@@ -35,10 +36,11 @@ import { QueryClientesDto } from './dto/query-clientes.dto';
 import { SetClientePausadoDto } from './dto/set-cliente-pausado.dto';
 import { SetClienteReferidorDto } from './dto/set-cliente-referidor.dto';
 import { UpdateClienteDto } from './dto/update-cliente.dto';
+import { SetClienteAsesorDto } from './dto/set-cliente-asesor.dto';
+import { ClienteDirectorioDto, ClienteDetalleCompletoDto } from './dto/cliente-directorio.dto';
 import { ClientesService } from './clientes.service';
 import {
   ClienteDetalleRespuestaDto,
-  ClientesPaginadosRespuestaDto,
 } from '../openapi/response-models.dto';
 
 interface AuthenticatedUser {
@@ -50,6 +52,7 @@ interface AuthenticatedUser {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiTags('Clientes')
 @ApiBearerAuth('jwt')
+@ApiExtraModels(ClienteDirectorioDto)
 export class ClientesController {
   constructor(private readonly clientesService: ClientesService) {}
 
@@ -80,8 +83,11 @@ export class ClientesController {
   })
   @ApiOkResponse({
     description:
-      'Página de clientes; la lista omite CURP, RFC y datos internos.',
-    type: ClientesPaginadosRespuestaDto,
+      'Directorio autorizado con CURP, nombre del asesor y servicios de todos los contratos.',
+    schema: { type: 'object', properties: {
+      data: { type: 'array', items: { $ref: '#/components/schemas/ClienteDirectorioDto' } },
+      pagination: { type: 'object' },
+    } },
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({ description: 'El rol no tiene acceso a clientes.' })
@@ -95,6 +101,13 @@ export class ClientesController {
     return this.clientesService.findAll(query, currentUser);
   }
 
+  @Get('asesores-activos')
+  @Roles('administrador', 'administrador financiero')
+  @ApiOkResponse({ description: 'UUID y nombres de asesores activos disponibles para asignación.' })
+  listActiveAdvisors(@CurrentUser() user: AuthenticatedUser) {
+    return this.clientesService.listActiveAdvisors(user);
+  }
+
   @Get(':id')
   @Roles('administrador', 'administrador financiero', 'asesor')
   @ApiOperation({
@@ -105,7 +118,7 @@ export class ClientesController {
   @ApiParam({ name: 'id', description: 'UUID del cliente.' })
   @ApiOkResponse({
     description: 'Detalle permitido para el rol autenticado.',
-    type: ClienteDetalleRespuestaDto,
+    type: ClienteDetalleCompletoDto,
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({ description: 'El rol no tiene acceso a clientes.' })
@@ -123,11 +136,11 @@ export class ClientesController {
   }
 
   @Post()
-  @Roles('asesor')
+  @Roles('administrador', 'administrador financiero', 'asesor')
   @ApiOperation({
     summary: 'Registrar un cliente',
     description:
-      'Solo el asesor autenticado puede registrar clientes; asesor_id se toma del JWT. El UUID opcional del referidor debe ser de un cliente asignado al mismo asesor y se audita.',
+      'Administración puede seleccionar un asesor activo u omitirlo. El asesor se autoasigna desde el JWT. El referidor conserva su validación vigente.',
   })
   @ApiCreatedResponse({
     description: 'Cliente registrado y asignado al asesor autenticado.',
@@ -135,7 +148,7 @@ export class ClientesController {
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({
-    description: 'Solo un asesor puede registrar clientes.',
+    description: 'El rol o usuario no puede registrar clientes.',
   })
   @ApiBadRequestResponse({
     description: 'Los datos del cliente no cumplen las validaciones.',
@@ -148,11 +161,11 @@ export class ClientesController {
   }
 
   @Patch(':id')
-  @Roles('administrador', 'asesor')
+  @Roles('administrador', 'administrador financiero', 'asesor')
   @ApiOperation({
     summary: 'Actualizar datos de un cliente',
     description:
-      'Administrador puede actualizar cualquier cliente; asesor solo al cliente asignado. No reasigna el asesor.',
+      'Ambos roles administrativos pueden editar los campos del cliente. El asesor solo edita sus clientes. El cambio de asesor requiere ausencia de contratos.',
   })
   @ApiParam({ name: 'id', description: 'UUID del cliente.' })
   @ApiOkResponse({
@@ -173,6 +186,15 @@ export class ClientesController {
     @CurrentUser() currentUser: AuthenticatedUser,
   ) {
     return this.clientesService.update(id, updateClienteDto, currentUser);
+  }
+
+  @Patch(':id/asesor')
+  @Roles('administrador', 'administrador financiero')
+  @ApiOkResponse({ type: ClienteDetalleCompletoDto })
+  @ApiConflictResponse({ description: 'Existe al menos un contrato y se intentó cambiar el asesor.' })
+  setAdvisor(@Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetClienteAsesorDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.clientesService.setAdvisor(id, dto.asesor_id, user);
   }
 
   @Patch(':id/estado-operativo')

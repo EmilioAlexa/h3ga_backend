@@ -3,6 +3,7 @@ import {
   IsEmail,
   IsOptional,
   IsString,
+  IsUUID,
   MinLength,
   ValidateIf,
   Matches,
@@ -15,6 +16,11 @@ const trimText = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export class UpdateClienteDto {
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  @IsOptional()
+  @IsUUID()
+  asesor_id?: string | null;
+
   @ApiPropertyOptional({ description: 'Nuevo nombre del cliente.' })
   @Transform(trimText)
   @ValidateIf((_object, value) => value !== undefined)
