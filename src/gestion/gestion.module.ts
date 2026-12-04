@@ -16,6 +16,8 @@ import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
+import { DiagnosticoAnalisisModule } from './diagnosticos/diagnostico-analisis.module';
+import { DiagnosticoAvanceModule } from './diagnosticos/diagnostico-avance.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
 import { ClientesHistorialModule } from './clientes/clientes-historial.module';
@@ -37,6 +39,8 @@ import { SesionModule } from './sesion/sesion.module';
     DashboardModule,
     ProcesoFinalModule,
     ModalidadesModule,
+    DiagnosticoAnalisisModule,
+    DiagnosticoAvanceModule,
     ServiciosComplementariosModule,
     ClientesHistorialModule,
     ClientesPdfModule,
