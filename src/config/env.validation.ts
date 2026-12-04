@@ -15,6 +15,7 @@ export const envValidationSchema = Join.object({
     THROTTLE_GENERAL_LIMIT: Join.number().integer().positive().optional(),
     THROTTLE_GENERAL_TTL_SECONDS: Join.number().integer().positive().optional(),
     TRUST_PROXY: Join.string().pattern(/^(true|false|[1-9]\d{0,2})$/i).optional(),
+    ALLOWED_ORIGINS: Join.string().allow('').default(''),
     SWAGGER_ENABLED: Join.string().valid('true', 'false').default('false'),
     CONTRACT_STORAGE_PROVIDER: Join.string().valid('local','s3').default('local'),
     CONTRACT_LOCAL_STORAGE_PATH: Join.string().min(1).default('./storage/contratos'),

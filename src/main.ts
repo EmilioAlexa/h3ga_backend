@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { aplicarTrustProxy } from './config/limitador.config';
+import { construirOpcionesCors } from './config/cors.config';
 import { setupSwagger } from './config/swagger.config';
 import { PrismaService } from './database/prisma.service';
 
@@ -41,6 +42,9 @@ function assertLocalIntegrationUrl(): void {
 async function bootstrap() {
   const localIntegration = process.env.H3GA_LOCAL_INTEGRATION === '1';
   if (localIntegration) assertLocalIntegrationUrl();
+  // CORS por ALLOWED_ORIGINS (no aplica al modo de integración local, que tiene su propia configuración). Si la
+  // variable no es válida para el entorno, falla aquí, antes de abrir la base o el puerto.
+  const cors = localIntegration ? null : construirOpcionesCors(process.env);
   const port = localIntegration
     ? localIntegrationPort(process.env.PORT, 'PORT')
     : process.env.PORT ?? 3000;
@@ -55,6 +59,8 @@ async function bootstrap() {
       transform: true,
     }),
   );
+
+  if (cors) app.enableCors(cors);
 
   if (localIntegration) {
     const webPort = localIntegrationPort(process.env.FLUTTER_WEB_PORT, 'FLUTTER_WEB_PORT');
