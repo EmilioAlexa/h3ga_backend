@@ -110,6 +110,14 @@ pnpm test:e2e
 # Generar cobertura de código
 pnpm test:cov
 
+CORS (orígenes del frontend)
+CORS se configura con la variable `ALLOWED_ORIGINS`: una lista separada por comas de orígenes **exactos** (esquema y host, sin ruta ni `/` final), por ejemplo `ALLOWED_ORIGINS=https://app.h3ga.example,https://admin.h3ga.example`.
+
+- En producción (`NODE_ENV=production`) es obligatoria y no admite `*`: si falta, está vacía o contiene `*`, la aplicación no arranca y muestra un error claro.
+- Fuera de producción, si falta o está vacía no se habilita CORS. Un origen mal formado (con ruta, con `/` final o sin `http`/`https`) impide arrancar en cualquier entorno.
+- Se permiten los métodos `GET`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS` y los encabezados `Authorization` y `Content-Type`; `credentials` es `false` porque el JWT viaja en el encabezado `Authorization`. Un origen que no está en la lista recibe la respuesta sin `Access-Control-Allow-Origin`.
+- El modo `H3GA_LOCAL_INTEGRATION` conserva su propia configuración (solo `localhost` y `127.0.0.1` en el puerto web de pruebas) y no usa esta variable.
+
 Almacenamiento de documentos del cliente (gestión documental)
 Los archivos de `gestion/documental` se guardan con el almacenamiento que indique `DOCUMENT_STORAGE_PROVIDER`:
 
