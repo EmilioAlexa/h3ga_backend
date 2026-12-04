@@ -16,6 +16,7 @@ import { UsuariosRutaModule } from './usuarios-ruta/usuarios-ruta.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
+import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { CorreccionesLecturaModule } from './tramites/correcciones-lectura.module';
@@ -40,6 +41,7 @@ import { SesionModule } from './sesion/sesion.module';
     DashboardModule,
     CorreccionesLecturaModule,
     ProcesoFinalModule,
+    CorreccionesEscrituraModule,
     ModalidadesModule,
     ServiciosComplementariosModule,
     ClientesHistorialModule,
