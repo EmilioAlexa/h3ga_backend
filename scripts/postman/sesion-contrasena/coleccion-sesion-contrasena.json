@@ -1,0 +1,810 @@
+{
+  "info": {
+    "name": "H3GA — cambio de la contraseña propia (derivada de la colección de Isaac)",
+    "description": "Sub-colección con 7 peticiones de la colección de pruebas integrales de Isaac (los 4 logins y el PATCH de contraseña por rol de la matriz, con la URL de PATCH /ruta/auth/contrasena), el login del administrador financiero y 11 peticiones nuevas (flujo del cambio y 403 del financiero). Generada por scripts/postman/sesion-contrasena/generar-coleccion.mjs; no edites la colección de Isaac. El rol supervisor de Isaac es el administrador de este repo. El login y el cambio de contraseña tienen límite de 5 por minuto: corre Newman con --delay-request 12500.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "01 Acceso",
+      "item": [
+        {
+          "name": "POST /auth/login (Supervisor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{supervisorCorreo}}\",\"contrasena\":\"{{supervisorContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenSupervisor', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idSupervisor', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor1', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor1', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor2Correo}}\",\"contrasena\":\"{{asesor2Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor2', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor2', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Auxiliar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{auxiliarCorreo}}\",\"contrasena\":\"{{auxiliarContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAuxiliar', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAuxiliar', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Administrador financiero)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{financieroCorreo}}\",\"contrasena\":\"{{financieroContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenFinanciero', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Matriz de acceso (cambio de contraseña)",
+      "item": [
+        {
+          "name": "[asesor] PATCH /auth/contrasena | esperado: supera los guards",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] PATCH /auth/contrasena | esperado: supera los guards",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] PATCH /auth/contrasena | esperado: supera los guards",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "11 Cambio de la contraseña propia (nuevas de este repo)",
+      "item": [
+        {
+          "name": "[funcional] PATCH con la actual incorrecta (Asesor 1): 400, no 401",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"incorrecta-ficticia\",\"contrasena_nueva\":\"Nueva-newman-ficticia-2026\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('La contraseña actual es incorrecta.'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH con la nueva igual a la actual (Asesor 1): 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"{{asesor1Contrasena}}\",\"contrasena_nueva\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH con la nueva de 7 caracteres (Asesor 1): 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"{{asesor1Contrasena}}\",\"contrasena_nueva\":\"xxxxxxx\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH con un campo extra (Asesor 1): 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"{{asesor1Contrasena}}\",\"contrasena_nueva\":\"Nueva-newman-ficticia-2026\",\"usuario_id\":\"{{idAsesor1}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH sin token: 401",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"{{asesor1Contrasena}}\",\"contrasena_nueva\":\"Nueva-newman-ficticia-2026\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH cambia la contraseña (Asesor 1): 204 sin cuerpo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"{{asesor1Contrasena}}\",\"contrasena_nueva\":\"Nueva-newman-ficticia-2026\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 204', () => pm.expect(pm.response.code).to.be.oneOf([204]));",
+                  "pm.test('sin cuerpo', () => pm.expect(pm.response.text()).to.eql(''));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /auth/login con la contraseña vieja (Asesor 1): 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /auth/login con la nueva (Asesor 1): entra",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"Nueva-newman-ficticia-2026\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "pm.collectionVariables.set('tokenAsesor1Nuevo', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH restablece la contraseña inicial (Asesor 1): 204",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1Nuevo}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"Nueva-newman-ficticia-2026\",\"contrasena_nueva\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 204', () => pm.expect(pm.response.code).to.be.oneOf([204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /auth/login con la inicial (Asesor 1): entra otra vez",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12 Administrador financiero (nueva de este repo)",
+      "item": [
+        {
+          "name": "[financiero] PATCH /ruta/auth/contrasena: 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/auth/contrasena",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "auth",
+                "contrasena"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contrasena_actual\":\"{{financieroContrasena}}\",\"contrasena_nueva\":\"Nueva-newman-ficticia-2026\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -118,6 +118,14 @@ CORS se configura con la variable `ALLOWED_ORIGINS`: una lista separada por coma
 - Se permiten los métodos `GET`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS` y los encabezados `Authorization` y `Content-Type`; `credentials` es `false` porque el JWT viaja en el encabezado `Authorization`. Un origen que no está en la lista recibe la respuesta sin `Access-Control-Allow-Origin`.
 - El modo `H3GA_LOCAL_INTEGRATION` conserva su propia configuración (solo `localhost` y `127.0.0.1` en el puerto web de pruebas) y no usa esta variable.
 
+Almacenamiento de documentos del cliente (gestión documental)
+Los archivos de `gestion/documental` se guardan con el almacenamiento que indique `DOCUMENT_STORAGE_PROVIDER`:
+
+- `local` (por omisión): disco, en `LOCAL_STORAGE_PATH/gestion-documental` (carpetas 0700, archivos 0600). Con disco efímero (por ejemplo una plataforma que reinicia el contenedor) los archivos se pierden: en ese caso usa `spaces`.
+- `spaces`: DigitalOcean Spaces (compatible con S3) en un bucket **privado**. Variables obligatorias: `SPACES_KEY`, `SPACES_SECRET`, `SPACES_REGION`, `SPACES_ENDPOINT` y `SPACES_BUCKET`; si falta alguna la aplicación no arranca y el error nombra solo las que faltan (nunca sus valores). El endpoint debe ser HTTPS (HTTP solo hacia `localhost`, para simuladores). Opcionales: `SPACES_PREFIX` (prefijo de las claves en el bucket, `gestion-documental/` por omisión) y `SPACES_FORCE_PATH_STYLE=true` para simuladores locales (MinIO, LocalStack).
+
+La clave de cada archivo es `<uuid>.<ext>` en los dos casos, así que un archivo guardado en disco se puede copiar tal cual al bucket (con el prefijo) para migrar. Este almacenamiento es independiente del de evidencias y contratos de Finanzas (`STORAGE_PROVIDER` y `CONTRACT_STORAGE_PROVIDER`), que no cambia. Las credenciales no se escriben en los registros ni en las respuestas; los fallos del almacenamiento responden 503 "El almacenamiento de documentos no está disponible.".
+
 Documentación API (Swagger)
 Swagger está deshabilitado por defecto. Para habilitarlo en un entorno autorizado, configura `SWAGGER_ENABLED=true` en el archivo `.env` y ejecuta `pnpm run start:dev`.
 
