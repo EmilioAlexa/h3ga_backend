@@ -11,6 +11,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
+import { construirLimiteGeneral } from '../config/limitador.config';
 
 @Module({
   imports: [
@@ -32,12 +33,17 @@ import { APP_GUARD } from '@nestjs/core';
         },
       }),
     }),
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60000,
-        limit: 5,
-      },
-    ]),
+    ThrottlerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      // Se lee de ConfigService (ya con .env cargado y validado), no de process.env al importar el módulo.
+      useFactory: (configService: ConfigService) => [
+        construirLimiteGeneral({
+          THROTTLE_GENERAL_LIMIT: configService.get<string | number>('THROTTLE_GENERAL_LIMIT'),
+          THROTTLE_GENERAL_TTL_SECONDS: configService.get<string | number>('THROTTLE_GENERAL_TTL_SECONDS'),
+        }),
+      ],
+    }),
   ],
 
   controllers: [AuthController],
