@@ -15,6 +15,7 @@ import { EtapasModule } from './etapas/etapas.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
+import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
@@ -36,6 +37,7 @@ import { SesionModule } from './sesion/sesion.module';
     GestionDocumentalModule,
     DashboardModule,
     ProcesoFinalModule,
+    CorreccionesEscrituraModule,
     ModalidadesModule,
     ServiciosComplementariosModule,
     ClientesHistorialModule,
