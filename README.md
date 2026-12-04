@@ -119,6 +119,14 @@ El limitador (`ThrottlerGuard` global) cuenta solicitudes por IP:
 
 Riesgo de `TRUST_PROXY`: si se activa y el servidor es alcanzable sin pasar por el balanceador, o si se usa `true` con más proxies de los reales, cualquier cliente puede falsear `X-Forwarded-For` y evadir el límite (incluido el del login) o agotar el de otra IP. Prefiere un número exacto de saltos (por ejemplo `1` con un solo balanceador) en lugar de `true`, deja `TRUST_PROXY` sin definir si no hay proxy, y no expongas el puerto de la aplicación fuera del balanceador. Si no se activa detrás de un balanceador, todos los clientes comparten la IP del balanceador y se limitan entre sí.
 
+Almacenamiento de documentos del cliente (gestión documental)
+Los archivos de `gestion/documental` se guardan con el almacenamiento que indique `DOCUMENT_STORAGE_PROVIDER`:
+
+- `local` (por omisión): disco, en `LOCAL_STORAGE_PATH/gestion-documental` (carpetas 0700, archivos 0600). Con disco efímero (por ejemplo una plataforma que reinicia el contenedor) los archivos se pierden: en ese caso usa `spaces`.
+- `spaces`: DigitalOcean Spaces (compatible con S3) en un bucket **privado**. Variables obligatorias: `SPACES_KEY`, `SPACES_SECRET`, `SPACES_REGION`, `SPACES_ENDPOINT` y `SPACES_BUCKET`; si falta alguna la aplicación no arranca y el error nombra solo las que faltan (nunca sus valores). El endpoint debe ser HTTPS (HTTP solo hacia `localhost`, para simuladores). Opcionales: `SPACES_PREFIX` (prefijo de las claves en el bucket, `gestion-documental/` por omisión) y `SPACES_FORCE_PATH_STYLE=true` para simuladores locales (MinIO, LocalStack).
+
+La clave de cada archivo es `<uuid>.<ext>` en los dos casos, así que un archivo guardado en disco se puede copiar tal cual al bucket (con el prefijo) para migrar. Este almacenamiento es independiente del de evidencias y contratos de Finanzas (`STORAGE_PROVIDER` y `CONTRACT_STORAGE_PROVIDER`), que no cambia. Las credenciales no se escriben en los registros ni en las respuestas; los fallos del almacenamiento responden 503 "El almacenamiento de documentos no está disponible.".
+
 Documentación API (Swagger)
 Swagger está deshabilitado por defecto. Para habilitarlo en un entorno autorizado, configura `SWAGGER_ENABLED=true` en el archivo `.env` y ejecuta `pnpm run start:dev`.
 

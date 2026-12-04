@@ -41,6 +41,9 @@ export const envValidationSchema = Join.object({
     S3_SECRET_KEY: Join.string().min(1).when('STORAGE_PROVIDER', {
         is: 's3', then: Join.required(), otherwise: Join.optional(),
     }),
+    // Almacenamiento de los documentos de gestión documental (src/gestion): local por omisión o DigitalOcean Spaces.
+    // Las variables SPACES_* las valida con mensajes propios src/gestion/gestion-documental/storage/crear-almacen.ts.
+    DOCUMENT_STORAGE_PROVIDER: Join.string().valid('local', 'spaces').default('local'),
     }).options({
     allowUnknown: true,
     abortEarly: false, 

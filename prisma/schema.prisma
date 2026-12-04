@@ -73,6 +73,7 @@ model clientes {
   tareas_auxiliar                   tareas_auxiliar[]
   servicios_complementarios_tramite servicios_complementarios_tramite[]
 
+  @@index([asesor_id], map: "idx_clientes_asesor_id")
   @@index([referido_por_cliente_id], map: "ix_clientes_referido_por_cliente_id")
 }
 
