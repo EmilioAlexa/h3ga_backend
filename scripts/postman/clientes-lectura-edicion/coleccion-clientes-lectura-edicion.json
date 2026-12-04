@@ -1,0 +1,2044 @@
+{
+  "info": {
+    "name": "H3GA — lista, expediente y edición del F0 (derivada de la colección de Isaac)",
+    "description": "Sub-colección con 21 peticiones de la colección de pruebas integrales de Isaac (clientes: acceso, matriz, flujo y consultas clave, adaptadas a /ruta/clientes y sin la reasignación de asesor), el login de sus 4 roles, el login y 3 pruebas de 403 del administrador financiero y 24 peticiones nuevas. Generada por scripts/postman/clientes-lectura-edicion/generar-coleccion.mjs; no edites la colección de Isaac. El rol supervisor de Isaac es el administrador de este repo. El ThrottlerGuard global de la API permite 5 solicitudes por minuto por IP: corre Newman con --delay-request 12500.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "00 Acceso",
+      "item": [
+        {
+          "name": "POST /auth/login (Supervisor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{supervisorCorreo}}\",\"contrasena\":\"{{supervisorContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenSupervisor', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idSupervisor', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor1', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor1', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor2Correo}}\",\"contrasena\":\"{{asesor2Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor2', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor2', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Auxiliar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{auxiliarCorreo}}\",\"contrasena\":\"{{auxiliarContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAuxiliar', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAuxiliar', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Administrador financiero)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{financieroCorreo}}\",\"contrasena\":\"{{financieroContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenFinanciero', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes sin token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes con token inválido",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer token.invalido.ficticio"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Matriz de acceso (lista, expediente y edición)",
+      "item": [
+        {
+          "name": "[asesor] GET /clientes | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] GET /clientes | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] GET /clientes | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[asesor] GET /clientes/:clienteId | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] GET /clientes/:clienteId | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] GET /clientes/:clienteId | esperado: supera los guards",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[asesor] PATCH /clientes/:clienteId | esperado: supera los guards",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] PATCH /clientes/:clienteId | esperado: 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] PATCH /clientes/:clienteId | esperado: 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Clientes y etapas",
+      "item": [
+        {
+          "name": "GET /catalogos/regimenes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogos/regimenes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalogos",
+                "regimenes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('catálogo con datos', () => pm.expect(cuerpo).to.be.an('array').that.is.not.empty);",
+                  "pm.collectionVariables.set('regimenId', cuerpo[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /catalogos/leyes-probables",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogos/leyes-probables",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalogos",
+                "leyes-probables"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('catálogo con datos', () => pm.expect(cuerpo).to.be.an('array').that.is.not.empty);",
+                  "pm.collectionVariables.set('leyId', cuerpo[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /catalogos/afores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogos/afores",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalogos",
+                "afores"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('catálogo con datos', () => pm.expect(cuerpo).to.be.an('array').that.is.not.empty);",
+                  "pm.collectionVariables.set('aforeId', cuerpo[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes del Asesor 1 (cartera cargada por el ETL)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae clientes del ETL', () => pm.expect(cuerpo.filter((c) => c.referido_por !== 'pruebas-integrales').length).to.be.above(0));",
+                  "pm.collectionVariables.set('clienteExistenteId', cuerpo.find((c) => c.referido_por !== 'pruebas-integrales').id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /ruta/clientes (Asesor 1) crea el cliente con sus 16 etapas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Cliente\",\"apellido_paterno\":\"LecturaNewman\",\"apellido_materno\":\"Ficticio\",\"referido_por\":\"pruebas-integrales\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"lectura.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"hombre\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('asesor_id es el del token', () => pm.expect(cuerpo.asesor_id).to.eql(pm.collectionVariables.get('idAsesor1')));",
+                  "pm.collectionVariables.set('clienteId', cuerpo.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes/:id/etapas trae las 16 etapas (0 a 15)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/etapas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "etapas"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('16 etapas', () => pm.expect(cuerpo.etapas).to.have.lengthOf(16));",
+                  "pm.test('pasos 0 a 15 sin repetir', () => pm.expect(cuerpo.etapas.map((e) => e.numero_paso).sort((a, b) => a - b)).to.eql([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]));",
+                  "pm.test('todas inician Por iniciar (estatus 2) con avance 10', () => cuerpo.etapas.forEach((e) => { pm.expect(e.estatus_id).to.eql(2); pm.expect(e.avance_porcentaje).to.eql(10); }));",
+                  "cuerpo.etapas.forEach((e) => pm.collectionVariables.set('etapa' + e.numero_paso + 'Id', e.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes/:id del Asesor 2 (no es suyo)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403 o 404', () => pm.expect(pm.response.code).to.be.oneOf([403, 404]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10 Consultas clave (clientes)",
+      "item": [
+        {
+          "name": "GET /clientes (Asesor 1)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('es una lista', () => pm.expect(cuerpo).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes (Supervisor)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('es una lista', () => pm.expect(cuerpo).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes/:id (Asesor 1)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteExistenteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteExistenteId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('es el cliente pedido', () => pm.expect(cuerpo.id).to.eql(pm.collectionVariables.get('clienteExistenteId')));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "11 Lista, expediente y edición (nuevas de este repo)",
+      "item": [
+        {
+          "name": "[funcional] GET /ruta/clientes (Asesor 1): arreglo plano con el cliente creado y su estado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('arreglo plano', () => pm.expect(pm.response.json()).to.be.an('array'));",
+                  "pm.test('incluye el cliente', () => pm.expect(pm.response.json().map((c) => c.id)).to.include(pm.collectionVariables.get('clienteId')));",
+                  "pm.test('trae pausado', () => pm.response.json().forEach((c) => pm.expect(c.pausado).to.be.a('boolean')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET /ruta/clientes (Asesor 1): orden fecha_ingreso descendente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('orden descendente por fecha', () => { const f = pm.response.json().map((c) => c.fecha_ingreso).filter((x) => x); pm.expect(f).to.eql([...f].sort().reverse()); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET /ruta/clientes (Asesor 2): no ve los del asesor 1",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('no incluye el cliente', () => pm.expect(pm.response.json().map((c) => c.id)).to.not.include(pm.collectionVariables.get('clienteId')));",
+                  "pm.test('no incluye el cliente', () => pm.expect(pm.response.json().map((c) => c.id)).to.not.include(pm.collectionVariables.get('clienteSembradoId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET /ruta/clientes (Auxiliar): solo el autorizado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('incluye el cliente', () => pm.expect(pm.response.json().map((c) => c.id)).to.include(pm.collectionVariables.get('clienteSembradoId')));",
+                  "pm.test('no incluye el cliente', () => pm.expect(pm.response.json().map((c) => c.id)).to.not.include(pm.collectionVariables.get('clienteId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET /ruta/clientes (Administrador): ve ambos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('incluye el cliente', () => pm.expect(pm.response.json().map((c) => c.id)).to.include(pm.collectionVariables.get('clienteSembradoId')));",
+                  "pm.test('incluye el cliente', () => pm.expect(pm.response.json().map((c) => c.id)).to.include(pm.collectionVariables.get('clienteId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET expediente (Asesor 1): campos del F0 y fechas AAAA-MM-DD",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const c = pm.response.json();",
+                  "pm.test('asesor_id es el del token', () => pm.expect(c.asesor_id).to.eql(pm.collectionVariables.get('idAsesor1')));",
+                  "pm.test('fechas con formato AAAA-MM-DD', () => { pm.expect(c.fecha_ingreso).to.match(/^\\d{4}-\\d{2}-\\d{2}$/); pm.expect(c.fecha_nacimiento).to.eql('1970-05-17'); });",
+                  "pm.test('campos del F0', () => ['telefono', 'regimen_id', 'afore_id', 'objetivo_cliente', 'semanas_imss_reconocidas'].forEach((k) => pm.expect(c).to.have.property(k)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET expediente (Administrador): 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET expediente (Auxiliar autorizado): 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteSembradoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteSembradoId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET expediente (Auxiliar, cliente que no tiene autorizado): 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH (Asesor 1): actualiza campos y devuelve el cliente",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Editada\",\"telefono\":\"9991112222\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('campos nuevos', () => { const c = pm.response.json(); pm.expect(c.nombre).to.eql('Editada'); pm.expect(c.telefono).to.eql('9991112222'); });",
+                  "pm.test('asesor_id intacto', () => pm.expect(pm.response.json().asesor_id).to.eql(pm.collectionVariables.get('idAsesor1')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET expediente (Asesor 1): conserva el cambio",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('nombre guardado', () => pm.expect(pm.response.json().nombre).to.eql('Editada'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH con CURP inválida (Asesor 1): 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"curp\":\"CURP-INVALIDA\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH con asesor_id (Asesor 1): 400, no hay reasignación",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"asesor_id\":\"{{idAsesor1}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH con un campo en null (Asesor 1): 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":null}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH (Administrador): 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"X\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH (Auxiliar autorizado): 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteSembradoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteSembradoId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"X\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH (Asesor 2, cliente ajeno): 404",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor2}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"X\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH CURP válida (Asesor 1): 200",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"curp\":\"LECT900515HQRXYZA1\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('CURP guardada', () => pm.expect(pm.response.json().curp).to.eql('LECT900515HQRXYZA1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH de la misma CURP en otro cliente (Asesor 1): 409",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteSembradoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteSembradoId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"curp\":\"LECT900515HQRXYZA1\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 409', () => pm.expect(pm.response.code).to.be.oneOf([409]));",
+                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('Ya existe un cliente con esa CURP.'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH de la misma CURP en minúsculas (Asesor 1): 409",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteSembradoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteSembradoId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"curp\":\"lect900515hqrxyza1\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 409', () => pm.expect(pm.response.code).to.be.oneOf([409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH de la propia CURP (Asesor 1): 200",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"curp\":\"LECT900515HQRXYZA1\",\"ocupacion\":\"Docente\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] PATCH …/asesor (Administrador): 404, la reasignación no existe",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/{{clienteId}}/asesor",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "{{clienteId}}",
+                "asesor"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"asesor_id\":\"{{idAsesor1}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET /clientes (Emilio, Administrador) sigue paginado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('objeto paginado con data', () => { const c = pm.response.json(); pm.expect(c).to.be.an('object'); pm.expect(c.data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /clientes (alta mínima de Emilio, Asesor 1) sigue igual: 201",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Minimo\",\"apellido_paterno\":\"LecturaNewman\",\"correo_electronico\":\"lectura.newman.min@ejemplo.test\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12 Administrador financiero (nuevas de este repo)",
+      "item": [
+        {
+          "name": "[financiero] GET /ruta/clientes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[financiero] GET /ruta/clientes/:clienteId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[financiero] PATCH /ruta/clientes/:clienteId",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"X\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

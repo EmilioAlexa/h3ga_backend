@@ -1,0 +1,1042 @@
+{
+  "info": {
+    "name": "H3GA — alta del F0 (derivada de la colección de Isaac)",
+    "description": "Sub-colección con 8 peticiones de la colección de pruebas integrales de Isaac (alta de cliente con el F0, adaptadas a POST /ruta/clientes: 3 de la matriz de acceso, los 3 catálogos, el alta y las 16 etapas), el login de sus 4 roles, el login y 1 prueba de 403 del administrador financiero y 11 peticiones nuevas. Generada por scripts/postman/clientes-alta-f0/generar-coleccion.mjs; no edites la colección de Isaac. El rol supervisor de Isaac es el administrador de este repo. El ThrottlerGuard global de la API permite 5 solicitudes por minuto por IP: corre Newman con --delay-request 12500.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "00 Acceso",
+      "item": [
+        {
+          "name": "POST /auth/login (Supervisor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{supervisorCorreo}}\",\"contrasena\":\"{{supervisorContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenSupervisor', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idSupervisor', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor1', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor1', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor2Correo}}\",\"contrasena\":\"{{asesor2Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAsesor2', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAsesor2', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Auxiliar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{auxiliarCorreo}}\",\"contrasena\":\"{{auxiliarContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.test('trae el usuario con su id', () => pm.expect(cuerpo.usuario.id).to.be.a('string'));",
+                  "pm.collectionVariables.set('tokenAuxiliar', cuerpo.access_token);",
+                  "pm.collectionVariables.set('idAuxiliar', cuerpo.usuario.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Administrador financiero)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{financieroCorreo}}\",\"contrasena\":\"{{financieroContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenFinanciero', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Matriz de acceso (alta del F0)",
+      "item": [
+        {
+          "name": "[asesor] POST /clientes | esperado: supera los guards",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('supera los guards: distinto de 401 y 403', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[auxiliar] POST /clientes | esperado: 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[supervisor] POST /clientes | esperado: 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Alta del F0 y sus 16 etapas",
+      "item": [
+        {
+          "name": "GET /catalogos/regimenes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogos/regimenes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalogos",
+                "regimenes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('catálogo con datos', () => pm.expect(cuerpo).to.be.an('array').that.is.not.empty);",
+                  "pm.collectionVariables.set('regimenId', cuerpo[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /catalogos/leyes-probables",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogos/leyes-probables",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalogos",
+                "leyes-probables"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('catálogo con datos', () => pm.expect(cuerpo).to.be.an('array').that.is.not.empty);",
+                  "pm.collectionVariables.set('leyId', cuerpo[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /catalogos/afores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/catalogos/afores",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalogos",
+                "afores"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('catálogo con datos', () => pm.expect(cuerpo).to.be.an('array').that.is.not.empty);",
+                  "pm.collectionVariables.set('aforeId', cuerpo[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /ruta/clientes (Asesor 1) crea el cliente con sus 16 etapas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Cliente\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticio\",\"referido_por\":\"pruebas-integrales\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"cliente.integral@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"hombre\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('asesor_id es el del token', () => pm.expect(cuerpo.asesor_id).to.eql(pm.collectionVariables.get('idAsesor1')));",
+                  "pm.collectionVariables.set('clienteId', cuerpo.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clientes/:id/etapas trae las 16 etapas (0 a 15)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/etapas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "etapas"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('16 etapas', () => pm.expect(cuerpo.etapas).to.have.lengthOf(16));",
+                  "pm.test('pasos 0 a 15 sin repetir', () => pm.expect(cuerpo.etapas.map((e) => e.numero_paso).sort((a, b) => a - b)).to.eql([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]));",
+                  "pm.test('todas inician Por iniciar (estatus 2) con avance 10', () => cuerpo.etapas.forEach((e) => { pm.expect(e.estatus_id).to.eql(2); pm.expect(e.avance_porcentaje).to.eql(10); }));",
+                  "cuerpo.etapas.forEach((e) => pm.collectionVariables.set('etapa' + e.numero_paso + 'Id', e.id));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "11 Flujo del alta (nuevas de este repo)",
+      "item": [
+        {
+          "name": "[funcional] POST /ruta/clientes con CURP inválida (Asesor 1): 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\",\"curp\":\"CURP-INVALIDA\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /ruta/clientes sin un campo obligatorio (Asesor 1): 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /ruta/clientes con referido_por_cliente_id (Asesor 1): 400, referido_por es solo texto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\",\"referido_por_cliente_id\":\"00000000-0000-4000-8000-000000000000\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /ruta/clientes con un régimen inexistente (Asesor 1): 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":32000,\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));",
+                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('El régimen, la ley probable o la AFORE indicados no existen.'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /ruta/clientes con CURP válida y sin fecha_ingreso (Asesor 1): 201, la fecha la pone el servidor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\",\"curp\":\"NEWM900515HQRXYZA1\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('asesor_id es el del token', () => pm.expect(cuerpo.asesor_id).to.eql(pm.collectionVariables.get('idAsesor1')));",
+                  "pm.test('fecha_ingreso con formato AAAA-MM-DD', () => pm.expect(cuerpo.fecha_ingreso).to.match(/^\\d{4}-\\d{2}-\\d{2}$/));",
+                  "pm.test('CURP guardada', () => pm.expect(cuerpo.curp).to.eql('NEWM900515HQRXYZA1'));",
+                  "pm.collectionVariables.set('clienteCurpId', cuerpo.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /ruta/clientes con la CURP repetida (Asesor 1): 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\",\"curp\":\"NEWM900515HQRXYZA1\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 409', () => pm.expect(pm.response.code).to.be.oneOf([409]));",
+                  "pm.test('mensaje', () => pm.expect(pm.response.json().message).to.eql('Ya existe un cliente con esa CURP.'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /ruta/clientes con la CURP repetida en minúsculas (Asesor 1): 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\",\"curp\":\"newm900515hqrxyza1\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 409', () => pm.expect(pm.response.code).to.be.oneOf([409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /ruta/clientes (Asesor 2) con la CURP repetida de otro asesor: 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor2}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\",\"curp\":\"NEWM900515HQRXYZA1\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 409', () => pm.expect(pm.response.code).to.be.oneOf([409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET etapas del cliente con CURP (Asesor 1): 16 en Por iniciar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteCurpId}}/etapas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteCurpId}}",
+                "etapas"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('16 etapas', () => pm.expect(pm.response.json().etapas).to.have.lengthOf(16));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] POST /clientes (alta mínima de Emilio, Asesor 1) sigue igual: 201 y sin etapas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Minimo\",\"apellido_paterno\":\"AltaNewman\",\"correo_electronico\":\"alta.newman.min@ejemplo.test\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "pm.collectionVariables.set('clienteMinimoId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[funcional] GET /clientes/:id (Emilio, Asesor 1) del cliente creado por la ruta F0: 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteCurpId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteCurpId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12 Administrador financiero (nuevas de este repo)",
+      "item": [
+        {
+          "name": "[financiero] POST /ruta/clientes: 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ruta/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ruta",
+                "clientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"nombre\":\"Rosa\",\"apellido_paterno\":\"AltaNewman\",\"apellido_materno\":\"Ficticia\",\"referido_por\":\"Una amiga\",\"telefono\":\"9990000000\",\"fecha_ingreso\":\"2026-11-01\",\"correo_electronico\":\"alta.newman@ejemplo.test\",\"fecha_nacimiento\":\"1970-05-17\",\"estado_civil\":\"casado\",\"dependientes_economicos\":2,\"regimen_id\":{{regimenId}},\"ley_probable_id\":{{leyId}},\"semanas_imss_reconocidas\":500,\"tiene_issste\":\"no\",\"afore_id\":{{aforeId}},\"observaciones_generales\":\"Dato ficticio de prueba.\",\"requiere_contadora\":\"no\",\"sexo\":\"mujer\",\"domicilio\":\"Calle Ficticia 1\",\"estado\":\"Quintana Roo\",\"subdelegacion_imss_probable\":\"Subdelegación ficticia\",\"cambio_afore\":\"no\",\"objetivo_cliente\":\"pensionarse_asap\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
