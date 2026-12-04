@@ -46,6 +46,19 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   app.setGlobalPrefix('api');
+  if (
+  !localIntegration &&
+  process.env.NODE_ENV === 'development' &&
+  process.env.GESTION_FRONTEND_ORIGIN
+) {
+  app.enableCors({
+    origin: process.env.GESTION_FRONTEND_ORIGIN,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Accept', 'Authorization', 'Content-Type'],
+    exposedHeaders: ['Content-Disposition'],
+    credentials: false,
+  });
+}
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
