@@ -26,6 +26,9 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
 
   const roleIds: number[] = [];
   const tipoIds: number[] = [];
+  const contratoIds: string[] = [];
+  const clienteIds: string[] = [];
+  const extraIds: { servicio?: number; estado?: number } = {};
   const rolDb: Record<string, number> = {};
   let admin: string;
   let asesor: string;
@@ -115,6 +118,10 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
   afterAll(async () => {
     try {
       if (!prisma) return;
+      await prisma.contratos.deleteMany({ where: { id: { in: contratoIds } } });
+      await prisma.clientes.deleteMany({ where: { id: { in: clienteIds } } });
+      if (extraIds.servicio) await prisma.servicios.deleteMany({ where: { id: extraIds.servicio } });
+      if (extraIds.estado) await prisma.estados_contratos.deleteMany({ where: { id: extraIds.estado } });
       await prisma.usuarios.deleteMany({ where: { correo_electronico: { startsWith: prefix } } });
       await prisma.tipos_asesor.deleteMany({ where: { id: { in: tipoIds } } });
       await prisma.roles.deleteMany({ where: { id: { in: roleIds } } });
@@ -388,6 +395,84 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
       expect(await prisma.usuarios.findUniqueOrThrow({ where: { id: financiero } })).toEqual(antes);
       await pedir('patch', `/api/ruta/usuarios/${randomUUID()}`, tAdmin, { nombre: 'X' }).expect(404);
       await pedir('patch', '/api/ruta/usuarios/no-es-uuid', tAdmin, { nombre: 'X' }).expect(400);
+    });
+  });
+
+  describe('tipo_asesor_id con contratos asociados', () => {
+    async function contratoDe(asesorId: string, sufijo: string) {
+      if (!extraIds.servicio) {
+        extraIds.servicio = (await prisma.servicios.create({ data: { nombre: `${prefix}-servicio` } })).id;
+        extraIds.estado = (await prisma.estados_contratos.create({ data: { nombre: `${prefix}-est`.slice(0, 50), orden: 1 } })).id;
+      }
+      const cliente = await prisma.clientes.create({ data: { nombre: 'Rosa', apellido_paterno: `${prefix}-${sufijo}`, asesor_id: asesorId } });
+      clienteIds.push(cliente.id);
+      const contrato = await prisma.contratos.create({
+        data: {
+          cliente_id: cliente.id,
+          servicio_id: extraIds.servicio,
+          asesor_id: asesorId,
+          folio: `${prefix}-${sufijo}`.toUpperCase().slice(0, 50),
+          fecha_contrato: new Date('2026-12-01'),
+          estado_contrato_id: extraIds.estado!,
+        },
+      });
+      contratoIds.push(contrato.id);
+    }
+    const nuevoAsesor = async (sufijo: string) =>
+      (await pedir('post', '/api/ruta/usuarios', tAdmin, cuerpoAlta(sufijo, { tipo_asesor_id: tipoA })).expect(201)).body.id as string;
+    const tipoDe = async (id: string) => (await prisma.usuarios.findUniqueOrThrow({ where: { id } })).tipo_asesor_id;
+
+    it('sin contratos: el tipo de asesor se puede cambiar y quitar', async () => {
+      const id = await nuevoAsesor('tipo-sin');
+      expect((await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { tipo_asesor_id: tipoB }).expect(200)).body.tipo_asesor_id).toBe(tipoB);
+      expect((await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { tipo_asesor_id: null }).expect(200)).body.tipo_asesor_id).toBeNull();
+      expect((await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { tipo_asesor_id: tipoA }).expect(200)).body.tipo_asesor_id).toBe(tipoA);
+    });
+
+    it('con contratos: un valor nuevo (o quitarlo) responde 409 con mensaje claro y no cambia nada', async () => {
+      const id = await nuevoAsesor('tipo-con');
+      await contratoDe(id, 'tipo-con');
+      const antes = await prisma.usuarios.findUniqueOrThrow({ where: { id } });
+      for (const tipo of [tipoB, null]) {
+        const r = await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { tipo_asesor_id: tipo, nombre: 'No debe guardarse' }).expect(409);
+        expect(r.body.message).toBe('No se puede cambiar el tipo de asesor: el asesor ya tiene contratos asociados.');
+      }
+      expect(await prisma.usuarios.findUniqueOrThrow({ where: { id } })).toEqual(antes);
+    });
+
+    it('con contratos: asignar un tipo a un asesor que no tenía también es un cambio (409)', async () => {
+      const id = (await pedir('post', '/api/ruta/usuarios', tAdmin, cuerpoAlta('tipo-null')).expect(201)).body.id as string;
+      await contratoDe(id, 'tipo-null');
+      await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { tipo_asesor_id: tipoA }).expect(409);
+      expect(await tipoDe(id)).toBeNull();
+    });
+
+    it('con contratos: el mismo valor se permite, igual que editar los demás datos', async () => {
+      const id = await nuevoAsesor('tipo-igual');
+      await contratoDe(id, 'tipo-igual');
+      const r = await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { tipo_asesor_id: tipoA, nombre: 'Mismo Tipo' }).expect(200);
+      expect(r.body).toMatchObject({ tipo_asesor_id: tipoA, nombre: 'Mismo Tipo' });
+      await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { nombre: 'Solo Nombre' }).expect(200);
+      expect(await tipoDe(id)).toBe(tipoA);
+    });
+
+    it('los contratos de otro asesor no bloquean el cambio', async () => {
+      const conContrato = await nuevoAsesor('tipo-otro-a');
+      await contratoDe(conContrato, 'tipo-otro-a');
+      const libre = await nuevoAsesor('tipo-otro-b');
+      await pedir('patch', `/api/ruta/usuarios/${libre}`, tAdmin, { tipo_asesor_id: tipoB }).expect(200);
+      expect(await tipoDe(libre)).toBe(tipoB);
+    });
+
+    it('la validación del tipo (400) va antes: con contratos, un tipo inexistente sigue siendo 400', async () => {
+      const id = await nuevoAsesor('tipo-400');
+      await contratoDe(id, 'tipo-400');
+      await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { tipo_asesor_id: 32000 }).expect(400);
+    });
+
+    it('en el alta no aplica: se puede crear un asesor con tipo aunque ya existan asesores con contratos', async () => {
+      const r = await pedir('post', '/api/ruta/usuarios', tAdmin, cuerpoAlta('tipo-alta', { tipo_asesor_id: tipoB })).expect(201);
+      expect(r.body.tipo_asesor_id).toBe(tipoB);
     });
   });
 

@@ -23,6 +23,7 @@ export const MENSAJE_CAMBIO_ROL = 'El cambio de rol de un usuario no está habil
 export const MENSAJE_CAMBIO_ESTADO = 'Activar o desactivar a un usuario no está habilitado todavía.';
 export const MENSAJE_TIPO_SOLO_ASESOR = 'tipo_asesor_id solo aplica a usuarios con rol asesor.';
 export const MENSAJE_TIPO_NO_EXISTE = 'tipo_asesor_id no existe.';
+export const MENSAJE_TIPO_CON_CONTRATOS = 'No se puede cambiar el tipo de asesor: el asesor ya tiene contratos asociados.';
 export const MENSAJE_SIN_CAMBIOS = 'Debe indicar al menos un campo.';
 
 // Nombres de rol de este repo que Ruta puede gestionar (asesor, auxiliar administrativo, administrador). El administrador
@@ -120,6 +121,11 @@ export class UsuariosRutaService {
     if (dto.rol_id !== undefined && dto.rol_id !== rolActual.id) throw new BadRequestException(MENSAJE_CAMBIO_ROL);
     if (dto.activo !== undefined && dto.activo !== actual.activo) throw new BadRequestException(MENSAJE_CAMBIO_ESTADO);
     if (dto.tipo_asesor_id !== undefined) await this.validarTipoAsesor(rolActual.id, dto.tipo_asesor_id);
+    // El tipo de asesor alimenta la configuración de comisiones: con contratos a su nombre (contratos.asesor_id) no se cambia a
+    // un valor distinto del actual (quitarlo con null también es un cambio). Con el mismo valor, o sin contratos, se permite.
+    if (dto.tipo_asesor_id !== undefined && dto.tipo_asesor_id !== (actual.tipo_asesor_id ?? null)) {
+      if ((await this.prisma.contratos.count({ where: { asesor_id: id } })) > 0) throw new ConflictException(MENSAJE_TIPO_CON_CONTRATOS);
+    }
 
     const data: Prisma.usuariosUpdateInput = {};
     if (dto.nombre !== undefined) data.nombre = dto.nombre;

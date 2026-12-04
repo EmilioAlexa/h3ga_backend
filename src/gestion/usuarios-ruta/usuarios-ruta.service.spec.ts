@@ -22,6 +22,7 @@ function armar() {
     usuarios: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     roles: { findUnique: jest.fn(), findMany: jest.fn() },
     tipos_asesor: { findUnique: jest.fn(), findMany: jest.fn() },
+    contratos: { count: jest.fn().mockResolvedValue(0) },
   };
   prisma.roles.findUnique.mockImplementation(async ({ where }: { where: { nombre: string } }) => ({ id: { asesor: 3, 'auxiliar administrativo': 4, administrador: 2 }[where.nombre] }));
   prisma.tipos_asesor.findUnique.mockResolvedValue({ id: 5 });
@@ -185,6 +186,71 @@ describe('UsuariosRutaService', () => {
       expect(prisma.usuarios.update.mock.calls[1][0].data.tipos_asesor).toEqual({ disconnect: true });
       prisma.usuarios.findFirst.mockResolvedValue(fila({ roles: { nombre: 'auxiliar administrativo' } }));
       await expect(service.actualizar(ID, { tipo_asesor_id: 5 })).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    describe('tipo_asesor_id con contratos asociados', () => {
+      const conTipo = (tipo: number | null) => fila({ tipo_asesor_id: tipo });
+
+      it('con contratos, un valor distinto del actual (incluido quitarlo con null) es 409 y no escribe', async () => {
+        const { prisma, service } = armar();
+        prisma.usuarios.findFirst.mockResolvedValue(conTipo(5));
+        prisma.tipos_asesor.findUnique.mockResolvedValue({ id: 6 });
+        prisma.contratos.count.mockResolvedValue(2);
+        await expect(service.actualizar(ID, { tipo_asesor_id: 6 })).rejects.toThrow(/ya tiene contratos asociados/);
+        await expect(service.actualizar(ID, { tipo_asesor_id: 6 })).rejects.toBeInstanceOf(ConflictException);
+        await expect(service.actualizar(ID, { tipo_asesor_id: null })).rejects.toBeInstanceOf(ConflictException);
+        expect(prisma.contratos.count).toHaveBeenCalledWith({ where: { asesor_id: ID } });
+        expect(prisma.usuarios.update).not.toHaveBeenCalled();
+      });
+
+      it('con contratos, el mismo valor se permite (y ni siquiera consulta los contratos); también otros campos sin tipo', async () => {
+        const { prisma, service } = armar();
+        prisma.usuarios.findFirst.mockResolvedValue(conTipo(5));
+        prisma.usuarios.update.mockResolvedValue(conTipo(5));
+        prisma.contratos.count.mockResolvedValue(3);
+        await expect(service.actualizar(ID, { tipo_asesor_id: 5, nombre: 'N' })).resolves.toMatchObject({ tipo_asesor_id: 5 });
+        await expect(service.actualizar(ID, { nombre: 'Otro' })).resolves.toBeDefined();
+        expect(prisma.contratos.count).not.toHaveBeenCalled();
+        expect(prisma.usuarios.update).toHaveBeenCalledTimes(2);
+      });
+
+      it('sin contratos, el cambio se permite (de un valor a otro, de null a un valor y a null)', async () => {
+        const { prisma, service } = armar();
+        prisma.usuarios.update.mockResolvedValue(conTipo(6));
+        prisma.contratos.count.mockResolvedValue(0);
+        prisma.usuarios.findFirst.mockResolvedValue(conTipo(5));
+        await service.actualizar(ID, { tipo_asesor_id: 6 });
+        prisma.usuarios.findFirst.mockResolvedValue(conTipo(null));
+        await service.actualizar(ID, { tipo_asesor_id: 6 });
+        prisma.usuarios.findFirst.mockResolvedValue(conTipo(5));
+        await service.actualizar(ID, { tipo_asesor_id: null });
+        expect(prisma.contratos.count).toHaveBeenCalledTimes(3);
+        expect(prisma.usuarios.update).toHaveBeenCalledTimes(3);
+      });
+
+      it('con contratos, de null a un valor también es un cambio (409)', async () => {
+        const { prisma, service } = armar();
+        prisma.usuarios.findFirst.mockResolvedValue(conTipo(null));
+        prisma.contratos.count.mockResolvedValue(1);
+        await expect(service.actualizar(ID, { tipo_asesor_id: 5 })).rejects.toBeInstanceOf(ConflictException);
+      });
+
+      it('la validación del tipo (400) va antes que la regla de contratos', async () => {
+        const { prisma, service } = armar();
+        prisma.usuarios.findFirst.mockResolvedValue(conTipo(5));
+        prisma.tipos_asesor.findUnique.mockResolvedValue(null);
+        prisma.contratos.count.mockResolvedValue(4);
+        await expect(service.actualizar(ID, { tipo_asesor_id: 99 })).rejects.toBeInstanceOf(BadRequestException);
+        expect(prisma.contratos.count).not.toHaveBeenCalled();
+      });
+
+      it('en el alta no se consultan contratos', async () => {
+        const { prisma, service } = armar();
+        prisma.usuarios.findFirst.mockResolvedValue(null);
+        prisma.usuarios.create.mockResolvedValue(fila({ tipo_asesor_id: 5 }));
+        await service.crear(dtoAlta({ tipo_asesor_id: 5 }) as never);
+        expect(prisma.contratos.count).not.toHaveBeenCalled();
+      });
     });
 
     it('un usuario fuera de Ruta (financiero) no se edita: 404 sin escribir', async () => {
