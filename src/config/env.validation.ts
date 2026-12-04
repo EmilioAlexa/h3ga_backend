@@ -12,6 +12,10 @@ export const envValidationSchema = Join.object({
     JWT_SECRET: Join.string().min(32).required(),
 
     JWT_EXPIRES_IN: Join.string().default('1h'),
+    THROTTLE_GENERAL_LIMIT: Join.number().integer().positive().optional(),
+    THROTTLE_GENERAL_TTL_SECONDS: Join.number().integer().positive().optional(),
+    TRUST_PROXY: Join.string().pattern(/^(true|false|[1-9]\d{0,2})$/i).optional(),
+    ALLOWED_ORIGINS: Join.string().allow('').default(''),
     SWAGGER_ENABLED: Join.string().valid('true', 'false').default('false'),
     CONTRACT_STORAGE_PROVIDER: Join.string().valid('local','s3').default('local'),
     CONTRACT_LOCAL_STORAGE_PATH: Join.string().min(1).default('./storage/contratos'),
@@ -38,6 +42,9 @@ export const envValidationSchema = Join.object({
     S3_SECRET_KEY: Join.string().min(1).when('STORAGE_PROVIDER', {
         is: 's3', then: Join.required(), otherwise: Join.optional(),
     }),
+    // Almacenamiento de los documentos de gestión documental (src/gestion): local por omisión o DigitalOcean Spaces.
+    // Las variables SPACES_* las valida con mensajes propios src/gestion/gestion-documental/storage/crear-almacen.ts.
+    DOCUMENT_STORAGE_PROVIDER: Join.string().valid('local', 'spaces').default('local'),
     }).options({
     allowUnknown: true,
     abortEarly: false, 

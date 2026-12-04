@@ -22,6 +22,7 @@ import {
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { LIMITE_LOGIN } from '../config/limitador.config';
 
 @Controller('auth')
 @ApiTags('Autenticación')
@@ -29,6 +30,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
+  @Throttle({ default: LIMITE_LOGIN })
   @ApiOperation({
     summary: 'Iniciar sesión',
     description: 'Autentica con correo y contraseña; operación pública.',
