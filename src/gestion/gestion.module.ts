@@ -8,7 +8,9 @@ import { ClientesCatalogosModule } from './clientes/clientes-catalogos.module';
 import { ClientesAltaModule } from './clientes/clientes-alta.module';
 import { ClientesLecturaModule } from './clientes/clientes-lectura.module';
 import { AgendaModule } from './agenda/agenda.module';
+import { ContrasenaModule } from './contrasena/contrasena.module';
 import { AvisosModule } from './avisos/avisos.module';
+import { DocumentosClienteModule } from './documentos-cliente/documentos-cliente.module';
 import { EtapasModule } from './etapas/etapas.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
@@ -18,6 +20,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
 import { ClientesHistorialModule } from './clientes/clientes-historial.module';
 import { ClientesPdfModule } from './clientes/clientes-pdf.module';
+import { SesionModule } from './sesion/sesion.module';
 
 @Module({
   imports: [
@@ -25,7 +28,9 @@ import { ClientesPdfModule } from './clientes/clientes-pdf.module';
     ClientesAltaModule,
     ClientesLecturaModule,
     AgendaModule,
+    ContrasenaModule,
     AvisosModule,
+    DocumentosClienteModule,
     EtapasModule,
     GestionAuxiliaresModule,
     GestionDocumentalModule,
@@ -35,6 +40,7 @@ import { ClientesPdfModule } from './clientes/clientes-pdf.module';
     ServiciosComplementariosModule,
     ClientesHistorialModule,
     ClientesPdfModule,
+    SesionModule,
   ],
   providers: [
     FormatosInstitucionalesService,
