@@ -2,6 +2,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { aplicarTrustProxy } from './config/limitador.config';
 import { construirOpcionesCors } from './config/cors.config';
 import { setupSwagger } from './config/swagger.config';
 import { PrismaService } from './database/prisma.service';
@@ -49,6 +50,7 @@ async function bootstrap() {
     : process.env.PORT ?? 3000;
   const app = await NestFactory.create(AppModule);
 
+  aplicarTrustProxy(app.getHttpAdapter().getInstance());
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
     new ValidationPipe({
