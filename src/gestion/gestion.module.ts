@@ -12,11 +12,19 @@ import { ContrasenaModule } from './contrasena/contrasena.module';
 import { AvisosModule } from './avisos/avisos.module';
 import { DocumentosClienteModule } from './documentos-cliente/documentos-cliente.module';
 import { EtapasModule } from './etapas/etapas.module';
+import { UsuariosRutaModule } from './usuarios-ruta/usuarios-ruta.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
+import { DiagnosticoListasModule } from './diagnosticos/diagnostico-listas.module';
+import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
+import { DiagnosticoAnalisisModule } from './diagnosticos/diagnostico-analisis.module';
+import { DiagnosticoAvanceModule } from './diagnosticos/diagnostico-avance.module';
+import { UnificacionNssModule } from './tramites/unificacion-nss.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DiagnosticoCabeceraModule } from './diagnosticos/diagnostico-cabecera.module';
+import { CorreccionesLecturaModule } from './tramites/correcciones-lectura.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
 import { ClientesHistorialModule } from './clientes/clientes-historial.module';
 import { ClientesPdfModule } from './clientes/clientes-pdf.module';
@@ -32,11 +40,19 @@ import { SesionModule } from './sesion/sesion.module';
     AvisosModule,
     DocumentosClienteModule,
     EtapasModule,
+    UsuariosRutaModule,
     GestionAuxiliaresModule,
     GestionDocumentalModule,
     DashboardModule,
+    DiagnosticoCabeceraModule,
+    CorreccionesLecturaModule,
     ProcesoFinalModule,
+    DiagnosticoListasModule,
+    CorreccionesEscrituraModule,
     ModalidadesModule,
+    DiagnosticoAnalisisModule,
+    DiagnosticoAvanceModule,
+    UnificacionNssModule,
     ServiciosComplementariosModule,
     ClientesHistorialModule,
     ClientesPdfModule,
