@@ -19,16 +19,19 @@ import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
 import { DiagnosticoListasModule } from './diagnosticos/diagnostico-listas.module';
 import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
+import { DiagnosticoPatrimonialModule } from './diagnosticos/diagnostico-patrimonial.module';
 import { DiagnosticoAnalisisModule } from './diagnosticos/diagnostico-analisis.module';
 import { DiagnosticoAvanceModule } from './diagnosticos/diagnostico-avance.module';
 import { UnificacionNssModule } from './tramites/unificacion-nss.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DiagnosticoPdfModule } from './diagnosticos/diagnostico-pdf.module';
 import { DiagnosticoCabeceraModule } from './diagnosticos/diagnostico-cabecera.module';
 import { CorreccionesLecturaModule } from './tramites/correcciones-lectura.module';
 import { ServiciosComplementariosModule } from './servicios-complementarios/servicios-complementarios.module';
 import { ClientesHistorialModule } from './clientes/clientes-historial.module';
 import { ClientesPdfModule } from './clientes/clientes-pdf.module';
 import { SesionModule } from './sesion/sesion.module';
+import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecciones.module';
 
 @Module({
   imports: [
@@ -44,12 +47,14 @@ import { SesionModule } from './sesion/sesion.module';
     GestionAuxiliaresModule,
     GestionDocumentalModule,
     DashboardModule,
+    DiagnosticoPdfModule,
     DiagnosticoCabeceraModule,
     CorreccionesLecturaModule,
     ProcesoFinalModule,
     DiagnosticoListasModule,
     CorreccionesEscrituraModule,
     ModalidadesModule,
+    DiagnosticoPatrimonialModule,
     DiagnosticoAnalisisModule,
     DiagnosticoAvanceModule,
     UnificacionNssModule,
@@ -57,6 +62,7 @@ import { SesionModule } from './sesion/sesion.module';
     ClientesHistorialModule,
     ClientesPdfModule,
     SesionModule,
+    DiagnosticoColeccionesModule,
   ],
   providers: [
     FormatosInstitucionalesService,
