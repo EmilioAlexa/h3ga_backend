@@ -19,6 +19,8 @@ import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
 import { DiagnosticoListasModule } from './diagnosticos/diagnostico-listas.module';
 import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
 import { ModalidadesModule } from './modalidades/modalidades.module';
+import { DiagnosticoAnalisisModule } from './diagnosticos/diagnostico-analisis.module';
+import { DiagnosticoAvanceModule } from './diagnosticos/diagnostico-avance.module';
 import { UnificacionNssModule } from './tramites/unificacion-nss.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DiagnosticoCabeceraModule } from './diagnosticos/diagnostico-cabecera.module';
@@ -48,6 +50,8 @@ import { SesionModule } from './sesion/sesion.module';
     DiagnosticoListasModule,
     CorreccionesEscrituraModule,
     ModalidadesModule,
+    DiagnosticoAnalisisModule,
+    DiagnosticoAvanceModule,
     UnificacionNssModule,
     ServiciosComplementariosModule,
     ClientesHistorialModule,
