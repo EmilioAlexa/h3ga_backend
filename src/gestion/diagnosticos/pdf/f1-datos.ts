@@ -79,7 +79,7 @@ export function plano<T extends object>(fila: T): Plano<T> {
 const seleccion = (filas: { id: number; detalle_otro: string | null }[]): Seleccion => new Map(filas.map((f) => [f.id, f.detalle_otro]));
 
 // Carga todo lo que imprime el F1 de un cliente, con Prisma tipado (las listas sin orden propio van en el orden de captura con
-// ORDER BY ctid: SQL controlado, de consultas fijas y con el id como parámetro). null si el cliente no existe; `datos` es null si
+// ORDER BY orden_captura: SQL controlado, de consultas fijas y con el id como parámetro). null si el cliente no existe; `datos` es null si
 // todavía no se creó el diagnóstico.
 export async function cargarDatosF1(prisma: PrismaService, clienteId: string): Promise<{ cliente: ClienteF1; datos: DatosF1 | null } | null> {
   const filaCliente = await prisma.clientes.findUnique({
@@ -124,12 +124,12 @@ export async function cargarDatosF1(prisma: PrismaService, clienteId: string): P
     prisma.escenario_pension.findMany({ where: { diagnostico_f1_id: d }, orderBy: [{ orden: 'asc' }, { id: 'asc' }] }),
   ]);
   const [criteriosM10, criteriosM40, conveniencia, periodos, plan, hijos] = await Promise.all([
-    prisma.$queryRaw<FilaCriterio[]>(Prisma.sql`SELECT criterio, cumple, observaciones FROM modalidad10_criterios WHERE diagnostico_id = ${d}::uuid ORDER BY ctid`),
-    prisma.$queryRaw<FilaCriterio[]>(Prisma.sql`SELECT criterio, cumplimiento::text AS cumplimiento, observaciones FROM modalidad40_criterios WHERE diagnostico_id = ${d}::uuid ORDER BY ctid`),
-    retroactivo ? prisma.$queryRaw<{ pregunta: string; respuesta: boolean | null }[]>(Prisma.sql`SELECT pregunta, respuesta FROM retroactivo_evaluacion_conveniencia WHERE retroactivo_id = ${retroactivo.id}::uuid ORDER BY ctid`) : Promise.resolve([]),
-    prisma.$queryRaw<PeriodoF1[]>(Prisma.sql`SELECT * FROM periodos_inconsistencias WHERE cliente_id = ${clienteId}::uuid ORDER BY ctid`),
-    prisma.$queryRaw<(Omit<PlanF1, 'fecha_objetivo'> & { fecha_objetivo: Date | null })[]>(Prisma.sql`SELECT * FROM plan_accion WHERE diagnostico_id = ${d}::uuid ORDER BY ctid`),
-    patrimonial ? prisma.$queryRaw<{ edad: number; tiene_discapacidad: boolean }[]>(Prisma.sql`SELECT edad, tiene_discapacidad FROM situacion_patrimonial_hijos WHERE situacion_patrimonial_id = ${patrimonial.id}::uuid ORDER BY ctid`) : Promise.resolve([]),
+    prisma.$queryRaw<FilaCriterio[]>(Prisma.sql`SELECT criterio, cumple, observaciones FROM modalidad10_criterios WHERE diagnostico_id = ${d}::uuid ORDER BY orden_captura`),
+    prisma.$queryRaw<FilaCriterio[]>(Prisma.sql`SELECT criterio, cumplimiento::text AS cumplimiento, observaciones FROM modalidad40_criterios WHERE diagnostico_id = ${d}::uuid ORDER BY orden_captura`),
+    retroactivo ? prisma.$queryRaw<{ pregunta: string; respuesta: boolean | null }[]>(Prisma.sql`SELECT pregunta, respuesta FROM retroactivo_evaluacion_conveniencia WHERE retroactivo_id = ${retroactivo.id}::uuid ORDER BY orden_captura`) : Promise.resolve([]),
+    prisma.$queryRaw<PeriodoF1[]>(Prisma.sql`SELECT * FROM periodos_inconsistencias WHERE cliente_id = ${clienteId}::uuid ORDER BY orden_captura`),
+    prisma.$queryRaw<(Omit<PlanF1, 'fecha_objetivo'> & { fecha_objetivo: Date | null })[]>(Prisma.sql`SELECT * FROM plan_accion WHERE diagnostico_id = ${d}::uuid ORDER BY orden_captura`),
+    patrimonial ? prisma.$queryRaw<{ edad: number; tiene_discapacidad: boolean }[]>(Prisma.sql`SELECT edad, tiene_discapacidad FROM situacion_patrimonial_hijos WHERE situacion_patrimonial_id = ${patrimonial.id}::uuid ORDER BY orden_captura`) : Promise.resolve([]),
   ]);
 
   return {

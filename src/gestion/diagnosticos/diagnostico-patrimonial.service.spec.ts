@@ -13,6 +13,7 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const CLIENTE = '44444444-4444-4444-8444-444444444444';
 const DIAG = '88888888-8888-4888-8888-888888888888';
 const PATR = '99999999-9999-4999-8999-999999999999';
+const u2 = () => usuario('asesor');
 const usuario = (nombre?: string) => ({ id: ID, roles: nombre ? { nombre } : null });
 
 function montar(o: { acceso?: { id: string; pausado: boolean } | null; diagnostico?: object | null; patrimonial?: object | null; pausadoEnBloqueo?: boolean } = {}) {
@@ -28,6 +29,7 @@ function montar(o: { acceso?: { id: string; pausado: boolean } | null; diagnosti
     clientes: { findFirst: jest.fn().mockResolvedValue(acceso) },
     situacion_patrimonial: { findFirst: jest.fn().mockResolvedValue(patrimonial) },
     $queryRaw: jest.fn().mockResolvedValue([]),
+    situacion_patrimonial_hijos: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn().mockImplementation((fn: (t: unknown) => unknown) => fn(tx)),
   };
   return { prisma, tx, service: new DiagnosticoPatrimonialService(prisma as never) };
@@ -100,9 +102,13 @@ describe('DiagnosticoPatrimonialService', () => {
     await expect(service.reemplazarHijos(usuario('asesor'), CLIENTE, [{ edad: 1 }, { edad: 2 }])).rejects.toThrow('boom');
   });
 
-  it('listar hijos: sin situación patrimonial responde [] sin consultar hijos', async () => {
+  it('listar hijos: los pide del cliente en el orden de captura (orden_captura) y sin orden_captura en la respuesta', async () => {
     const { service, prisma } = montar({ patrimonial: null });
-    await expect(service.listarHijos(usuario('asesor'), CLIENTE)).resolves.toEqual([]);
+    await expect(service.listarHijos(u2(), CLIENTE)).resolves.toEqual([]);
+    const args = prisma.situacion_patrimonial_hijos.findMany.mock.calls[0][0];
+    expect(args.where).toEqual({ situacion_patrimonial: { diagnostico_especializado: { cliente_id: CLIENTE } } });
+    expect(args.orderBy).toEqual({ orden_captura: 'asc' });
+    expect(Object.keys(args.select).sort()).toEqual(['edad', 'id', 'situacion_patrimonial_id', 'tiene_discapacidad']);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 });
