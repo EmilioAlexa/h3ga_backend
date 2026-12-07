@@ -322,7 +322,7 @@ describe('ClientesController (JWT, roles and client scope)', () => {
       .expect(200);
 
     expect(response.body.data).toHaveLength(3);
-    expect(response.body.data[0]).not.toHaveProperty('curp');
+    expect(response.body.data[0].curp).toBe(baseClients[0].curp);
     expect(response.body.data[0]).not.toHaveProperty('nss');
     expect(response.body.data[0]).not.toHaveProperty('domicilio');
     expect(prisma.clientes.findMany.mock.calls[0][0].select).not.toHaveProperty(
@@ -343,7 +343,7 @@ describe('ClientesController (JWT, roles and client scope)', () => {
     expect(prisma.clientes.findMany.mock.calls[0][0].where).toEqual({
       asesor_id: advisorAId,
     });
-    expect(response.body.data[0]).not.toHaveProperty('curp');
+    expect(response.body.data[0].curp).toBe(baseClients[0].curp);
   });
 
   it('returns 404 when an advisor requests another advisor client by ID', async () => {
@@ -360,17 +360,17 @@ describe('ClientesController (JWT, roles and client scope)', () => {
     });
   });
 
-  it('gives the financial administrator only the basic client projection', async () => {
+  it('gives financial administration the full client projection', async () => {
     const token = await tokenFor(financialAdminId);
     const response = await request(app.getHttpServer())
       .get(`/api/clientes/${clientAId}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
-    expect(response.body).not.toHaveProperty('curp');
-    expect(response.body).not.toHaveProperty('rfc');
-    expect(response.body).not.toHaveProperty('asesor_id');
-    expect(prisma.clientes.findUnique.mock.calls[0][0].select).toEqual({
+    expect(response.body.curp).toBe(baseClients[0].curp);
+    expect(response.body.rfc).toBe(baseClients[0].rfc);
+    expect(response.body.asesor_id).toBe(advisorAId);
+    expect(prisma.clientes.findUnique.mock.calls[0][0].select).toEqual(expect.objectContaining({
       id: true,
       pausado: true,
       nombre: true,
@@ -380,7 +380,7 @@ describe('ClientesController (JWT, roles and client scope)', () => {
       correo_electronico: true,
       fecha_ingreso: true,
       fecha_nacimiento: true,
-    });
+    }));
   });
 
   it('creates a client only for an active advisor and assigns the JWT user', async () => {
@@ -453,22 +453,23 @@ describe('ClientesController (JWT, roles and client scope)', () => {
       .set('Authorization', `Bearer ${token}`).send({ fecha_ingreso: '2026-01-01' }).expect(400);
   });
 
-  it('blocks non-advisors from creating clients', async () => {
+  it('allows both administrative roles to create clients without advisor', async () => {
     const adminToken = await tokenFor(adminId);
     await request(app.getHttpServer())
       .post('/api/clientes')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ nombre: 'Ana', apellido_paterno: 'Prueba' })
-      .expect(403);
+      .expect(201);
 
     const financeToken = await tokenFor(financialAdminId);
     await request(app.getHttpServer())
       .post('/api/clientes')
       .set('Authorization', `Bearer ${financeToken}`)
       .send({ nombre: 'Ana', apellido_paterno: 'Prueba' })
-      .expect(403);
+      .expect(201);
 
-    expect(prisma.clientes.create).not.toHaveBeenCalled();
+    expect(prisma.clientes.create).toHaveBeenCalledTimes(2);
+    expect(prisma.clientes.create.mock.calls.every(([args]) => args.data.asesor_id === null)).toBe(true);
   });
 
   it('rejects attempts to supply asesor_id and invalid client fields', async () => {
@@ -482,7 +483,7 @@ describe('ClientesController (JWT, roles and client scope)', () => {
         apellido_paterno: 'Prueba',
         asesor_id: advisorBId,
       })
-      .expect(400);
+      .expect(403);
 
     await request(app.getHttpServer())
       .post('/api/clientes')
@@ -511,7 +512,7 @@ describe('ClientesController (JWT, roles and client scope)', () => {
       .patch(`/api/clientes/${clientAId}`)
       .set('Authorization', `Bearer ${token}`)
       .send({ asesor_id: advisorBId })
-      .expect(400);
+      .expect(403);
 
     await request(app.getHttpServer())
       .patch(`/api/clientes/${clientAId}`)
@@ -541,16 +542,22 @@ describe('ClientesController (JWT, roles and client scope)', () => {
     );
   });
 
-  it('keeps financial administrator access read-only', async () => {
-    const token = await tokenFor(financialAdminId);
+  it.each([adminId, financialAdminId])('allows full administrative editing for %s', async (actor) => {
+    const token = await tokenFor(actor);
 
     await request(app.getHttpServer())
       .patch(`/api/clientes/${clientAId}`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ telefono: '9990000000' })
-      .expect(403);
+      .send({ nombre:'Actualizado', apellido_paterno:'Prueba', apellido_materno:'Apellido',
+        telefono:'9990000000', correo_electronico:'updated@example.test',
+        curp:'LODM800101MQRPRR09', rfc:'LODM800101AAA', fecha_nacimiento:'1980-01-02',
+        domicilio:'Domicilio actualizado', referido_por:'Referencia', observaciones_generales:'Notas' })
+      .expect(200);
 
-    expect(prisma.clientes.updateMany).not.toHaveBeenCalled();
+    expect(prisma.clientes.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where:{id:clientAId},
+      data:expect.objectContaining({ nombre:'Actualizado', domicilio:'Domicilio actualizado', observaciones_generales:'Notas' }),
+    }));
   });
 
   it.each([
@@ -572,7 +579,7 @@ describe('ClientesController (JWT, roles and client scope)', () => {
         'FOR UPDATE',
       );
       if (id === financialAdminId) {
-        expect(paused.body).not.toHaveProperty('curp');
+        expect(paused.body.curp).toBe(baseClients[0].curp);
         expect(paused.body).not.toHaveProperty('rfc');
       }
       const reactivated = await request(app.getHttpServer())
