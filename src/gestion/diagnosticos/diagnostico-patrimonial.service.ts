@@ -50,14 +50,10 @@ export class DiagnosticoPatrimonialService {
     return aRespuestaPatrimonial(fila);
   }
 
-  // Los hijos en el orden de captura (la tabla no tiene fecha ni orden; ctid es SQL controlado, el id va como parámetro).
+  // Los hijos en el orden de captura (orden_captura, que guarda el orden de inserción aunque se borren filas).
   async listarHijos(usuario: UsuarioClientes, clienteId: string): Promise<HijoRespuesta[]> {
     const cliente = await clienteDelAsesorF1(this.prisma, usuario, clienteId);
-    const patrimonial = await this.prisma.situacion_patrimonial.findFirst({ where: { diagnostico_especializado: { cliente_id: cliente.id } }, select: { id: true } });
-    if (!patrimonial) return [];
-    return this.prisma.$queryRaw<HijoRespuesta[]>(
-      Prisma.sql`SELECT id, situacion_patrimonial_id, edad, tiene_discapacidad FROM situacion_patrimonial_hijos WHERE situacion_patrimonial_id = ${patrimonial.id}::uuid ORDER BY ctid`,
-    );
+    return this.prisma.situacion_patrimonial_hijos.findMany({ where: { situacion_patrimonial: { diagnostico_especializado: { cliente_id: cliente.id } } }, select: SELECT_HIJO, orderBy: { orden_captura: 'asc' } });
   }
 
   // POST: agrega un hijo. Sin la situación patrimonial, 409.

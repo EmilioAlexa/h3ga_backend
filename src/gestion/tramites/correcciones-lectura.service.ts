@@ -37,13 +37,11 @@ const SELECT_CORRECCION = {
 export class CorreccionesLecturaService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Las correcciones van en el orden de inserción (el del PDF del F0): la tabla no tiene fecha y Prisma no permite ordenar por
-  // ctid, así que es la única consulta en SQL controlado (cliente_id como parámetro). Una corrección editada pasa al final.
+  // Las correcciones van en el orden de captura (orden_captura, que guarda el orden de inserción: una corrección editada conserva su
+  // lugar y borrar filas no cambia el orden; ctid no lo garantiza).
   async listar(usuario: UsuarioClientes, clienteId: string): Promise<CorreccionRespuesta[]> {
     const cliente = await clienteDelAsesor(this.prisma, usuario, clienteId);
-    return this.prisma.$queryRaw<CorreccionRespuesta[]>(Prisma.sql`
-      SELECT id, cliente_id, tipo_correccion_id, observaciones, tiempo_promedio, dato_actual, dato_correcto
-        FROM correcciones_cliente WHERE cliente_id = ${cliente.id}::uuid ORDER BY ctid`);
+    return this.prisma.correcciones_cliente.findMany({ where: { cliente_id: cliente.id }, select: SELECT_CORRECCION, orderBy: { orden_captura: 'asc' } });
   }
 
   // La corrección debe ser de ESE cliente (404 si es de otro o no existe).

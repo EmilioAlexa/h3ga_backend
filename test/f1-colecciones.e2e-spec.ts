@@ -195,15 +195,36 @@ describe('F1: escenarios, plan de acción y periodos con PostgreSQL de pruebas',
     for (const url of [esc(c), plan(c), per(c)]) expect((await b.get(url, b.tokens.A)).body).toHaveLength(1);
   });
 
-  it('el orden de captura se conserva con muchas filas (plan y periodos)', async () => {
-    const { c } = await conDiagnostico('orden-muchas');
-    const nombres = Array.from({ length: 10 }, (_v, i) => `Acción ${i + 1}`);
-    for (const accion of nombres) {
+  it('el orden de captura se conserva aunque haya huecos: se borran filas de en medio, se limpian las tablas (VACUUM) y se agregan más', async () => {
+    const { c } = await conDiagnostico('orden-huecos');
+    const acciones = Array.from({ length: 10 }, (_v, i) => `Acción ${i + 1}`);
+    const ids: Record<string, { plan: string; periodo: string }> = {};
+    for (const accion of acciones) {
+      const p = await b.post(plan(c), b.tokens.A, { accion }).expect(201);
+      const r = await b.post(per(c), b.tokens.A, { ...periodoValido, periodo_reclamado: accion }).expect(201);
+      ids[accion] = { plan: p.body.id, periodo: r.body.id };
+    }
+    // Huecos en medio: los espacios de las filas borradas quedan libres y los reutilizan las filas nuevas (por eso ctid no sirve).
+    const borradas = ['Acción 2', 'Acción 3', 'Acción 5', 'Acción 8'];
+    for (const accion of borradas) {
+      await b.del(plan(c, ids[accion].plan), b.tokens.A).expect(204);
+      await b.del(per(c, ids[accion].periodo), b.tokens.A).expect(204);
+    }
+    await b.prisma.$executeRawUnsafe('VACUUM plan_accion');
+    await b.prisma.$executeRawUnsafe('VACUUM periodos_inconsistencias');
+    const nuevas = ['Acción 11', 'Acción 12', 'Acción 13', 'Acción 14', 'Acción 15'];
+    for (const accion of nuevas) {
       await b.post(plan(c), b.tokens.A, { accion }).expect(201);
       await b.post(per(c), b.tokens.A, { ...periodoValido, periodo_reclamado: accion }).expect(201);
     }
-    expect((await b.get(plan(c), b.tokens.A)).body.map((a: { accion: string }) => a.accion)).toEqual(nombres);
-    expect((await b.get(per(c), b.tokens.A)).body.map((p: { periodo_reclamado: string }) => p.periodo_reclamado)).toEqual(nombres);
+    const esperado = [...acciones.filter((a) => !borradas.includes(a)), ...nuevas];
+    expect((await b.get(plan(c), b.tokens.A)).body.map((a: { accion: string }) => a.accion)).toEqual(esperado);
+    expect((await b.get(per(c), b.tokens.A)).body.map((p: { periodo_reclamado: string }) => p.periodo_reclamado)).toEqual(esperado);
+    // Editar una fila no la mueve.
+    await b.patch(plan(c, ids['Acción 1'].plan), b.tokens.A, { estatus: 'hecho' }).expect(200);
+    await b.patch(per(c, ids['Acción 1'].periodo), b.tokens.A, { estatus: 'recuperado' }).expect(200);
+    expect((await b.get(plan(c), b.tokens.A)).body.map((a: { accion: string }) => a.accion)).toEqual(esperado);
+    expect((await b.get(per(c), b.tokens.A)).body.map((p: { periodo_reclamado: string }) => p.periodo_reclamado)).toEqual(esperado);
   });
 
   it('una escritura que espera el bloqueo del cliente vuelve a comprobar la pausa: si se pausó mientras tanto, 409 y no escribe', async () => {

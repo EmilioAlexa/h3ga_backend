@@ -24,6 +24,8 @@ export const TABLAS_PERMITIDAS: ReadonlySet<string> = new Set([
   'retroactivo_evaluacion_conveniencia',
 ]);
 export const COLUMNAS_PERMITIDAS: ReadonlySet<string> = new Set([
+  'id',
+  'orden_captura',
   'diagnostico_id',
   'analisis_id',
   'retroactivo_id',

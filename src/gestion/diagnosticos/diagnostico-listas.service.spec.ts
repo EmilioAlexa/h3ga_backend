@@ -79,10 +79,16 @@ describe('DiagnosticoListasService', () => {
       expect(a.db.analisis_modalidad40_retroactivo.findFirst.mock.calls[0][0].where).toEqual({ diagnostico_especializado: { cliente_id: CLIENTE } });
     });
 
-    it('las listas sin catálogo salen en el orden de captura (ctid)', async () => {
+    it('las listas sin catálogo salen en el orden de captura (orden_captura) y piden sus columnas una por una (no devuelven orden_captura)', async () => {
       const { service, db } = montar();
       await service.leer(usuario('asesor'), CLIENTE, 'criterios-modalidad-10');
-      expect(sqlTexto(db.$queryRaw.mock.calls[0][0] as Prisma.Sql)).toBe('SELECT * FROM modalidad10_criterios WHERE diagnostico_id = ?::uuid ORDER BY ctid');
+      expect(sqlTexto(db.$queryRaw.mock.calls[0][0] as Prisma.Sql)).toBe('SELECT id, diagnostico_id, criterio, cumple, observaciones FROM modalidad10_criterios WHERE diagnostico_id = ?::uuid ORDER BY orden_captura');
+    });
+
+    it('las listas con catálogo siguen ordenadas por su columna del catálogo', async () => {
+      const { service, db } = montar();
+      await service.leer(usuario('asesor'), CLIENTE, 'objetivos');
+      expect(sqlTexto(db.$queryRaw.mock.calls[0][0] as Prisma.Sql)).toBe('SELECT * FROM diagnostico_objetivos WHERE diagnostico_id = ?::uuid ORDER BY objetivo_id');
     });
   });
 

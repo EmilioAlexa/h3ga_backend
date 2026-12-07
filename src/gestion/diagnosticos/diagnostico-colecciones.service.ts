@@ -100,10 +100,10 @@ export class DiagnosticoColeccionesService {
 
   // ---------- Periodos de inconsistencias (cuelgan del cliente, no del diagnóstico) ----------
 
-  // En el orden de captura (la tabla no tiene fecha ni orden; ctid es SQL controlado, el id va como parámetro).
+  // En el orden de captura (orden_captura, que guarda el orden de inserción aunque se borren filas; ctid no lo garantiza).
   async listarPeriodos(usuario: UsuarioClientes, clienteId: string): Promise<PeriodoRespuesta[]> {
     const cliente = await clienteDelAsesorF1(this.prisma, usuario, clienteId);
-    return this.prisma.$queryRaw<PeriodoRespuesta[]>(Prisma.sql`SELECT * FROM periodos_inconsistencias WHERE cliente_id = ${cliente.id}::uuid ORDER BY ctid`);
+    return this.prisma.periodos_inconsistencias.findMany({ where: { cliente_id: cliente.id }, orderBy: { orden_captura: 'asc' } }) as Promise<PeriodoRespuesta[]>;
   }
 
   async crearPeriodo(usuario: UsuarioClientes, clienteId: string, dto: CrearPeriodoDto): Promise<PeriodoRespuesta> {
@@ -139,12 +139,11 @@ export class DiagnosticoColeccionesService {
 
   // ---------- Plan de acción ----------
 
+  // En el orden de captura (orden_captura).
   async listarPlan(usuario: UsuarioClientes, clienteId: string): Promise<PlanRespuesta[]> {
     const cliente = await clienteDelAsesorF1(this.prisma, usuario, clienteId);
-    return this.prisma.$queryRaw<PlanRespuesta[]>(Prisma.sql`
-      SELECT p.id, p.diagnostico_id, p.accion, to_char(p.fecha_objetivo, 'YYYY-MM-DD') AS fecha_objetivo, p.estatus, p.observaciones
-        FROM plan_accion p JOIN diagnostico_especializado d ON d.id = p.diagnostico_id
-       WHERE d.cliente_id = ${cliente.id}::uuid ORDER BY p.ctid`);
+    const filas = await this.prisma.plan_accion.findMany({ where: { diagnostico_especializado: { cliente_id: cliente.id } }, orderBy: { orden_captura: 'asc' } });
+    return filas.map(dePlan);
   }
 
   async crearPlan(usuario: UsuarioClientes, clienteId: string, dto: CrearPlanDto): Promise<PlanRespuesta> {

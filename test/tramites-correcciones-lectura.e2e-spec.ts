@@ -243,13 +243,13 @@ describe('Trámites: lectura de correcciones con PostgreSQL de pruebas', () => {
       expect(lista[1]).toMatchObject({ observaciones: 'segunda' });
     });
 
-    it('una corrección editada pasa al final de la lista (orden físico ctid)', async () => {
+    it('una corrección editada conserva su lugar en la lista (orden de captura, no el físico de la fila)', async () => {
       const c = await b.cliente(b.asesorA, 'ctid');
       const primera = await b.corregir(c, 'Corrección de CURP');
       const segunda = await b.corregir(c, 'Otro');
       await b.prisma.correcciones_cliente.update({ where: { id: primera }, data: { observaciones: 'reescrita' } });
       const lista = (await b.get(`/clientes/${c}/correcciones`, b.tokens.A).expect(200)).body as Array<{ id: string }>;
-      expect(lista.map((x) => x.id)).toEqual([segunda, primera]);
+      expect(lista.map((x) => x.id)).toEqual([primera, segunda]);
     });
 
     it('obtener una corrección: la de ese cliente 200; de otro cliente, inexistente o con id inválido 404 y 400', async () => {

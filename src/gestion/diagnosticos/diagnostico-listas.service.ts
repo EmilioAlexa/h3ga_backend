@@ -48,13 +48,17 @@ export class DiagnosticoListasService {
     await tx.$queryRaw(consultas[dueno]);
   }
 
-  // Filas de la lista del dueño: por la columna del catálogo (o, sin catálogo, en el orden de captura). Los identificadores salen
-  // de la lista blanca; el id del dueño es un parámetro.
+  // Filas de la lista del dueño: por la columna del catálogo o, sin catálogo, en el orden de captura (orden_captura, que guarda el orden
+  // de inserción aunque se borren filas; ctid no lo garantiza). Los identificadores salen de la lista blanca; el id del dueño es un
+  // parámetro. Las listas sin catálogo piden sus columnas una por una para no devolver orden_captura (interna).
   private filas(db: Pick<PrismaService, '$queryRaw'>, def: DefLista, duenoId: string): Promise<Record<string, unknown>[]> {
     const tabla = Prisma.raw(identificador(def.tabla, TABLAS_PERMITIDAS));
     const columnaDueno = Prisma.raw(identificador(def.columnaDueno, COLUMNAS_PERMITIDAS));
-    const orden = Prisma.raw(def.columnaCatalogo ? identificador(def.columnaCatalogo, COLUMNAS_PERMITIDAS) : 'ctid');
-    return db.$queryRaw<Record<string, unknown>[]>(Prisma.sql`SELECT * FROM ${tabla} WHERE ${columnaDueno} = ${duenoId}::uuid ORDER BY ${orden}`);
+    const orden = Prisma.raw(def.columnaCatalogo ? identificador(def.columnaCatalogo, COLUMNAS_PERMITIDAS) : 'orden_captura');
+    const columnas = def.columnaCatalogo
+      ? Prisma.raw('*')
+      : Prisma.raw(['id', def.columnaDueno, ...def.campos.map((c) => c.nombre)].map((c) => identificador(c, COLUMNAS_PERMITIDAS)).join(', '));
+    return db.$queryRaw<Record<string, unknown>[]>(Prisma.sql`SELECT ${columnas} FROM ${tabla} WHERE ${columnaDueno} = ${duenoId}::uuid ORDER BY ${orden}`);
   }
 
   // GET: sin el dueño todavía responde []. Un cliente pausado se lee.

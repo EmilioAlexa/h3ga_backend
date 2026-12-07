@@ -20,7 +20,7 @@ function montar(opciones: { acceso?: { id: string; pausado: boolean } | null; co
   const acceso = opciones.acceso === undefined ? { id: CLIENTE, pausado: false } : opciones.acceso;
   const prisma = {
     clientes: { findFirst: jest.fn().mockResolvedValue(acceso), findMany: jest.fn().mockResolvedValue(opciones.clientes ?? []) },
-    correcciones_cliente: { findFirst: jest.fn().mockResolvedValue(opciones.correccion === undefined ? { id: CORRECCION } : opciones.correccion) },
+    correcciones_cliente: { findFirst: jest.fn().mockResolvedValue(opciones.correccion === undefined ? { id: CORRECCION } : opciones.correccion), findMany: jest.fn().mockResolvedValue([{ id: CORRECCION }]) },
     tipo_correccion: { findMany: jest.fn().mockResolvedValue([{ id: 1, nombre: 'Corrección de CURP' }]) },
     $queryRaw: jest.fn().mockResolvedValue([{ id: CORRECCION }]),
   };
@@ -100,13 +100,14 @@ describe('CorreccionesLecturaService', () => {
   });
 
   describe('listar y obtener', () => {
-    it('la lista va ordenada por ctid (inserción), con el cliente como parámetro y sin concatenar valores', async () => {
+    it('la lista va ordenada por orden_captura (inserción), filtra por cliente y no pide orden_captura', async () => {
       const { service, prisma } = montar();
       await service.listar(usuario('asesor'), CLIENTE);
-      const sql = prisma.$queryRaw.mock.calls[0][0];
-      expect(sql.strings.join('?')).toMatch(/FROM correcciones_cliente WHERE cliente_id = \?::uuid ORDER BY ctid/);
-      expect(sql.values).toEqual([CLIENTE]);
-      expect(sql.strings.join('')).not.toContain(CLIENTE);
+      const args = prisma.correcciones_cliente.findMany.mock.calls[0][0];
+      expect(args.where).toEqual({ cliente_id: CLIENTE });
+      expect(args.orderBy).toEqual({ orden_captura: 'asc' });
+      expect(Object.keys(args.select).sort()).toEqual(['cliente_id', 'dato_actual', 'dato_correcto', 'id', 'observaciones', 'tiempo_promedio', 'tipo_correccion_id']);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
     });
 
     it('obtener busca la corrección por id Y por cliente; si no existe o es de otro, 404', async () => {
