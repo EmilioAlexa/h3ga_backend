@@ -8,7 +8,7 @@ export const DOCUMENTO_NO_ENCONTRADO = 'Documento no encontrado.';
 export const ARCHIVO_NO_DISPONIBLE = 'El archivo del documento no está disponible.';
 
 // Columnas públicas del documento: archivo_path no está (es la clave interna del almacenamiento).
-const SELECT_PUBLICO = {
+export const SELECT_PUBLICO = {
   id: true,
   cliente_id: true,
   tipo_documento_id: true,
@@ -36,7 +36,7 @@ type FilaDocumento = {
   etapa_tramite_id: string | null;
 };
 
-const aRespuesta = (fila: FilaDocumento): DocumentoClienteRespuesta => ({
+export const aRespuesta = (fila: FilaDocumento): DocumentoClienteRespuesta => ({
   ...fila,
   estatus: fila.estatus ?? 'por_confirmar',
   general: fila.etapa_tramite_id === null,
