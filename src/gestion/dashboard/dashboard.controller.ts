@@ -9,7 +9,9 @@ import type { AuthenticatedUser } from './dashboard.service';
 import { DashboardQueryDto, LIMITE_POR_OMISION } from './dto/dashboard-query.dto';
 import { DashboardRespuesta } from './dto/dashboard-respuesta.dto';
 
-@Controller('gestion/dashboard')
+// 'ruta/dashboard' es el alias de compatibilidad con el frontend de Isaac (misma convención que 'ruta/clientes'); la ruta propia
+// de este repo, 'gestion/dashboard', no cambia. Ambas usan el mismo servicio.
+@Controller(['gestion/dashboard', 'ruta/dashboard'])
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('administrador', 'asesor', 'auxiliar administrativo')
 @ApiTags('dashboard')
