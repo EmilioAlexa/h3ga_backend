@@ -33,6 +33,7 @@ import { ServiciosComplementariosModule } from './servicios-complementarios/serv
 import { ClientesHistorialModule } from './clientes/clientes-historial.module';
 import { ClientesPdfModule } from './clientes/clientes-pdf.module';
 import { SesionModule } from './sesion/sesion.module';
+import { ReportesModule } from './reportes/reportes.module';
 import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecciones.module';
 
 @Module({
@@ -66,6 +67,7 @@ import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecci
     ClientesHistorialModule,
     ClientesPdfModule,
     SesionModule,
+    ReportesModule,
     DiagnosticoColeccionesModule,
   ],
   providers: [
