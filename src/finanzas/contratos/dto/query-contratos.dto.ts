@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDate,
   IsInt,
   IsOptional,
@@ -12,6 +13,12 @@ import {
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class QueryContratosDto {
+  @ApiPropertyOptional({ description: 'Incluye cobertura e indicadores de la cartera filtrada completa, independientemente de la página.', type: Boolean })
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
+  @IsBoolean()
+  incluir_resumen?: boolean;
+
   @ApiPropertyOptional({
     description: 'Página desde 1.',
     minimum: 1,

@@ -1,3 +1,5 @@
+import { ContratoConCondicionesRespuestaDto } from './dto/contrato-con-condiciones-respuesta.dto';
+import { ContratosConResumenRespuestaDto } from './dto/contratos-con-resumen-respuesta.dto';
 import {
   Body,
   Controller,
@@ -27,10 +29,6 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { Roles } from '../../roles/decorators/roles.decorator';
 import { RolesGuard } from '../../roles/guards/roles.guard';
-import {
-  ContratoRespuestaDto,
-  ContratosPaginadosRespuestaDto,
-} from '../../openapi/response-models.dto';
 import { CreateContratoDto } from './dto/create-contrato.dto';
 import { QueryContratosDto } from './dto/query-contratos.dto';
 import { UpdateContratoDto } from './dto/update-contrato.dto';
@@ -120,7 +118,7 @@ export class ContratosController {
   @ApiOkResponse({
     description:
       'Página de contratos con datos mínimos del cliente, servicio, asesor y estado.',
-    type: ContratosPaginadosRespuestaDto,
+    type: ContratosConResumenRespuestaDto,
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({ description: 'El rol no puede consultar contratos.' })
@@ -144,7 +142,7 @@ export class ContratosController {
   @ApiParam({ name: 'id', description: 'UUID del contrato.', format: 'uuid' })
   @ApiOkResponse({
     description: 'Contrato y relaciones de visualización seguras.',
-    type: ContratoRespuestaDto,
+    type: ContratoConCondicionesRespuestaDto,
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({ description: 'El rol no puede consultar contratos.' })
@@ -170,7 +168,7 @@ export class ContratosController {
   })
   @ApiCreatedResponse({
     description: 'Contrato creado con sus relaciones de visualización.',
-    type: ContratoRespuestaDto,
+    type: ContratoConCondicionesRespuestaDto,
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({
@@ -200,7 +198,7 @@ export class ContratosController {
   @ApiParam({ name: 'id', description: 'UUID del contrato.', format: 'uuid' })
   @ApiOkResponse({
     description: 'Contrato con observaciones actualizadas.',
-    type: ContratoRespuestaDto,
+    type: ContratoConCondicionesRespuestaDto,
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({

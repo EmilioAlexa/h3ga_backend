@@ -1,3 +1,5 @@
+import { contractualConditions, ContractualConditionsStore } from './contractual-conditions';
+import { calcularResumenContratos } from './contratos-resumen';
 import { ContractSchemaService } from './contract-schema.service';
 import {
   BadRequestException,
@@ -20,6 +22,7 @@ type UsuarioAutenticado = {
 };
 
 const ROLES_ADMINISTRATIVOS = ['administrador', 'administrador financiero'];
+const ESTADOS_NUEVOS_CONTRATOS = ['Activo', 'Finalizado', 'Cancelado'];
 
 const contratoSelect = {
   seguimiento_apd: {
@@ -31,6 +34,7 @@ const contratoSelect = {
   seguimiento_m10: { select: { monto_mensual: true, periodo_contrato: true } },
   seguimiento_m40: {
     select: {
+      fecha_inicio: true,
       salario_diario: true,
       cantidad_meses: true,
       fecha_fin: true,
@@ -90,6 +94,7 @@ export class ContratosService {
         orderBy: { id: 'asc' },
       }),
       this.prisma.estados_contratos.findMany({
+        where: { nombre: { in: ESTADOS_NUEVOS_CONTRATOS } },
         select: { id: true, nombre: true, descripcion: true, orden: true },
         orderBy: { orden: 'asc' },
       }),
@@ -112,6 +117,9 @@ export class ContratosService {
       servicios,
       estados,
       tipos_venta,
+      asesores: ROLES_ADMINISTRATIVOS.includes(usuario.roles.nombre)
+        ? await this.prisma.usuarios.findMany({where:{activo:true,roles:{nombre:'asesor'}},select:{id:true,nombre:true,apellido_paterno:true,apellido_materno:true},orderBy:{nombre:'asc'}})
+        : [],
       tipo_venta_modalidades: ['APD'],
     };
   }
@@ -147,8 +155,9 @@ export class ContratosService {
       where.folio = { contains: search, mode: 'insensitive' };
     }
 
+    const conditionsStore = new ContractualConditionsStore(this.prisma);
     const skip = (page - 1) * limit;
-    const [data, total] = await Promise.all([
+    const [data, total, resumen] = await Promise.all([
       this.prisma.contratos.findMany({
         where,
         select: contratoSelect,
@@ -157,10 +166,31 @@ export class ContratosService {
         take: limit,
       }),
       this.prisma.contratos.count({ where }),
+      query.incluir_resumen ? this.prisma.contratos.findMany({
+        where: { ...where, estados_contratos: { nombre: 'Activo' } },
+        select: {
+          id: true,
+          fecha_contrato: true,
+          servicios: { select: { codigo_folio: true } },
+          pagos_programados: {
+            select: {
+              monto_esperado: true,
+              estados_pago_programado: { select: { nombre: true } },
+              pagos: {
+                where: { estados_pago: { nombre: 'Validado' } },
+                select: { monto: true, estados_pago: { select: { nombre: true } } },
+              },
+            },
+          },
+          seguimiento_m10: { select: { periodo_contrato: true } },
+          seguimiento_m40: { select: { fecha_inicio: true, fecha_fin: true, cantidad_meses: true } },
+        },
+      }).then(async rows => calcularResumenContratos(await conditionsStore.attach(rows))) : undefined,
     ]);
 
     return {
-      data,
+      data: await conditionsStore.attach(data),
+      ...(resumen ? { resumen } : {}),
       pagination: {
         page,
         limit,
@@ -183,7 +213,7 @@ export class ContratosService {
 
     if (!contrato) throw new NotFoundException('Contrato no encontrado');
     return {
-      ...contrato,
+      ...(await new ContractualConditionsStore(this.prisma).attach([contrato]))[0],
       capacidades: this.schema
         ? await this.schema.capabilities()
         : { documentos: false },
@@ -211,6 +241,7 @@ export class ContratosService {
       );
     }
     const asesorId = esAsesor ? usuario.id : dto.asesor_id!;
+    await new ContractualConditionsStore(this.prisma).requireReady();
 
     try {
       return await this.prisma.$transaction(
@@ -228,7 +259,7 @@ export class ContratosService {
           });
           const estado = await tx.estados_contratos.findUnique({
             where: { id: dto.estado_contrato_id },
-            select: { id: true },
+            select: { id: true, nombre: true },
           });
 
           if (!cliente)
@@ -255,6 +286,12 @@ export class ContratosService {
             );
           }
 
+          if (!ESTADOS_NUEVOS_CONTRATOS.includes(estado.nombre)) {
+            throw new BadRequestException(
+              'Los nuevos contratos solo admiten Activo, Finalizado o Cancelado',
+            );
+          }
+
           // El JWT procede de JwtStrategy, que ya consulta rol y cuenta activa.
           // Para administradores, el asesor indicado se valida aquí contra Prisma.
           if (!esAsesor) {
@@ -273,6 +310,7 @@ export class ContratosService {
             }
           }
 
+          const agreed = contractualConditions(dto, servicio.codigo_folio);
           const [momento] = await tx.$queryRaw<
             Array<{ instante: Date; anio: number }>
           >(
@@ -333,7 +371,7 @@ export class ContratosService {
             dto,
             servicio.codigo_folio,
           );
-          return tx.contratos.create({
+          const created = await tx.contratos.create({
             data: {
               cliente_id: dto.cliente_id,
               servicio_id: dto.servicio_id,
@@ -349,6 +387,8 @@ export class ContratosService {
             },
             select: contratoSelect,
           });
+          await new ContractualConditionsStore(this.prisma).persist(tx, created.id, agreed);
+          return { ...created, ...agreed };
         },
         { maxWait: 10_000, timeout: 20_000 },
       );
@@ -455,22 +495,16 @@ export class ContratosService {
         dto.fecha_fin,
       ].some((v) => v !== undefined)
     ) {
-      const months: Record<string, number | null> = {
-        '6 meses': 6,
-        '12 meses': 12,
-        '24 meses': 24,
-        Indefinido: null,
-      };
-      if (dto.periodo_contrato && !(dto.periodo_contrato in months))
+      const periodMatch = dto.periodo_contrato?.match(/^([1-9]\d*)\s+mes(?:es)?$/i);
+      const months = dto.periodo_contrato === 'Indefinido' ? null : periodMatch ? Number(periodMatch[1]) : undefined;
+      if (dto.periodo_contrato && (months === undefined || (months !== null && months > 32767)))
         throw new BadRequestException('Periodo M40 incompatible');
       return {
         seguimiento_m40: {
           create: {
             salario_diario: dto.salario_diario,
             monto_mensual: dto.monto_mensual,
-            cantidad_meses: dto.periodo_contrato
-              ? months[dto.periodo_contrato]
-              : undefined,
+            cantidad_meses: months,
             fecha_fin: dto.fecha_fin,
           },
         },

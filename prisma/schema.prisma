@@ -131,6 +131,9 @@ model dispersiones_comision {
 }
 
 model contratos {
+  monto_total_pactado     Decimal?  @db.Decimal(18, 2)
+  fecha_termino_estimada  DateTime? @db.Date
+  plazo_indefinido        Boolean?
   documentos_contrato documentos_contrato[]
   id                                 String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   cliente_id                         String                               @db.Uuid

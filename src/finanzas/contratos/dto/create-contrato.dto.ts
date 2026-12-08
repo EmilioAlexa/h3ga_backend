@@ -1,5 +1,9 @@
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
+  IsDateString,
+  Matches,
+  ValidateIf,
   IsDate,
   IsDecimal,
   MaxLength,
@@ -13,6 +17,22 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateContratoDto {
+  @ApiPropertyOptional({ description: 'Precio total pactado del servicio en MXN, independiente de cobros y saldos.', type: String })
+  @ValidateIf((_object, value) => value !== undefined)
+  @Matches(/^\d{1,16}(?:\.\d{1,2})?$/)
+  monto_total_pactado?: string;
+
+  @ApiPropertyOptional({ description: 'Fecha civil contractual M10/M40, igual o posterior al minimo.', format: 'date' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  fecha_termino_estimada?: string;
+
+  @ApiPropertyOptional({ description: 'Indefinido confirmado M10/M40. Omitir si es desconocido.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean()
+  plazo_indefinido?: boolean;
+
   @ApiPropertyOptional({
     description:
       'ID real del tipo de venta activo Cambaceo/Marketing. Persistencia disponible solo para APD.',
