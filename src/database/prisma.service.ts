@@ -3,6 +3,17 @@ import { PrismaClient } from '../generated/prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 
+// Tablas con la columna orden_captura (listas del F1 y correcciones).
+export const ORDEN_CAPTURA_TABLAS = [
+  'plan_accion',
+  'periodos_inconsistencias',
+  'situacion_patrimonial_hijos',
+  'modalidad10_criterios',
+  'modalidad40_criterios',
+  'retroactivo_evaluacion_conveniencia',
+  'correcciones_cliente',
+] as const;
+
 @Injectable()
 export class PrismaService
   extends PrismaClient
@@ -18,6 +29,9 @@ export class PrismaService
 
   super({
     adapter,
+    // orden_captura es interna (solo sirve para ordenar las listas por orden de captura): nunca sale en una respuesta, ni en una
+    // consulta con include. Se ordena por ella con orderBy (omit no lo impide). Ver la migración 20261207120000_orden_captura_listas.
+    omit: Object.fromEntries(ORDEN_CAPTURA_TABLAS.map((tabla) => [tabla, { orden_captura: true }])),
   });
 }
 

@@ -155,6 +155,9 @@ model contratos {
   seguimiento_m40                    seguimiento_m40?
   seguimiento_m40_retroactiva        seguimiento_m40_retroactiva?
   servicios_complementarios_tramite  servicios_complementarios_tramite[]
+
+  @@index([asesor_id], map: "idx_contratos_asesor_id")
+  @@index([cliente_id], map: "idx_contratos_cliente_id")
 }
 
 model cortes_financieros {
@@ -740,6 +743,7 @@ model correcciones_cliente {
   tiempo_promedio         String?
   dato_actual             String?
   dato_correcto           String?
+  orden_captura             Int      @default(autoincrement())
   clientes                clientes                 @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_correcciones_cliente_cliente")
   tipo_correccion         tipo_correccion          @relation(fields: [tipo_correccion_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_correcciones_cliente_tipo")
   unificacion_nss_detalle unificacion_nss_detalle?
@@ -1093,6 +1097,7 @@ model modalidad10_criterios {
   criterio                  String
   cumple                    Boolean?
   observaciones             String?
+  orden_captura             Int      @default(autoincrement())
   diagnostico_especializado diagnostico_especializado @relation(fields: [diagnostico_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_modalidad10_criterios_diagnostico")
 }
 
@@ -1102,6 +1107,7 @@ model modalidad40_criterios {
   criterio                  String
   cumplimiento              cumplimiento_criterio?
   observaciones             String?
+  orden_captura             Int      @default(autoincrement())
   diagnostico_especializado diagnostico_especializado @relation(fields: [diagnostico_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_modalidad40_criterios_diagnostico")
 }
 
@@ -1187,6 +1193,7 @@ model periodos_inconsistencias {
   evidencia_disponible String?
   accion_sugerida      String?
   estatus              estatus_inconsistencia @default(pendiente)
+  orden_captura             Int      @default(autoincrement())
   clientes             clientes               @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_periodos_inconsistencias_cliente")
 }
 
@@ -1197,6 +1204,7 @@ model plan_accion {
   fecha_objetivo            DateTime?                 @db.Date
   estatus                   estatus_plan_accion?
   observaciones             String?
+  orden_captura             Int      @default(autoincrement())
   diagnostico_especializado diagnostico_especializado @relation(fields: [diagnostico_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_plan_accion_diagnostico")
 }
 
@@ -1231,6 +1239,7 @@ model retroactivo_evaluacion_conveniencia {
   retroactivo_id                   String                           @db.Uuid
   pregunta                         String
   respuesta                        Boolean?
+  orden_captura             Int      @default(autoincrement())
   analisis_modalidad40_retroactivo analisis_modalidad40_retroactivo @relation(fields: [retroactivo_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_retroactivo_evaluacion_retroactivo")
 }
 
@@ -1261,6 +1270,7 @@ model situacion_patrimonial_hijos {
   numero_hijos             Int?                  @default(0) @db.SmallInt
   tiene_discapacidad       Boolean?              @default(false)
   edad                     Int?                  @db.SmallInt
+  orden_captura             Int      @default(autoincrement())
   situacion_patrimonial    situacion_patrimonial @relation(fields: [situacion_patrimonial_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_situacion_patrimonial_hijos_situacion")
 }
 
@@ -1556,6 +1566,9 @@ model tareas_auxiliar {
   usuarios_tareas_auxiliar_validado_porTousuarios usuarios?              @relation("tareas_auxiliar_validado_porTousuarios", fields: [validado_por], references: [id])
   etapa_tramite_id                                String?                @db.Uuid
   etapasTramite                                   etapas_tramite?        @relation(fields: [etapa_tramite_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_tareas_auxiliar_etapa_tramite")
+
+  @@index([cliente_id], map: "idx_tareas_auxiliar_cliente_id")
+  @@index([auxiliar_id], map: "idx_tareas_auxiliar_auxiliar_id")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

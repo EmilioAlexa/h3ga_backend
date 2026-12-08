@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
+import { fechaLocal, Reloj } from '../../common/fechas';
 import { PrismaService } from '../../database/prisma.service';
 import { AccionDelMes, AvanceCliente, CargaPorAsesor, ClienteDetenido, ClientesPorEtapa, DashboardRespuesta, DocumentoPendiente } from './dto/dashboard-respuesta.dto';
 
@@ -12,12 +13,12 @@ function sinTotal<T>(fila: ConTotal<T>): T { const { total: _total, ...resto } =
 
 @Injectable()
 export class DashboardService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly reloj: Reloj) {}
 
   async obtener(usuario: AuthenticatedUser, limite: number): Promise<DashboardRespuesta> {
     const rol = usuario.roles?.nombre;
     if (!['administrador', 'asesor', 'auxiliar administrativo'].includes(rol)) throw new ForbiddenException('Rol sin acceso al Dashboard');
-    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cancun', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const hoy = fechaLocal(this.reloj.ahora());
     const alcance = rol === 'administrador' ? Prisma.empty : rol === 'asesor'
       ? Prisma.sql`WHERE c.asesor_id = ${usuario.id}::uuid`
       : Prisma.sql`WHERE EXISTS (SELECT 1 FROM cliente_auxiliares ca WHERE ca.cliente_id = c.id AND ca.auxiliar_id = ${usuario.id}::uuid AND ca.activo = true)`;

@@ -16,6 +16,11 @@ const trimText = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export class CreateClienteDto {
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  @IsOptional()
+  @IsUUID()
+  asesor_id?: string | null;
+
   @ApiPropertyOptional({ description: 'UUID de un cliente referidor asignado al mismo asesor. Opcional; no se interpreta el texto histórico referido_por.', format: 'uuid', nullable: true })
   @IsOptional()
   @IsUUID()

@@ -276,10 +276,9 @@ describe('Documentos del cliente (lectura) con PostgreSQL de pruebas', () => {
     await request(server()).get(`/api/gestion/documental/clientes/${c}/documentos`).set('Authorization', `Bearer ${tA}`).expect(200);
   });
 
-  it('no hay rutas de escritura: POST, PATCH y DELETE sobre /clientes/:id/documentos responden 404', async () => {
+  it('no hay rutas de revisión ni de borrado: PATCH y DELETE sobre /clientes/:id/documentos responden 404 (el POST es la subida, que prueba documentos-subir)', async () => {
     const c = await cliente(asesorA, 'sin-escritura');
     const d = await documento(c);
-    await request(server()).post(rutaD(c)).set('Authorization', `Bearer ${tA}`).send({}).expect(404);
     await request(server()).patch(rutaD(c, d)).set('Authorization', `Bearer ${tA}`).send({ estatus: 'si' }).expect(404);
     await request(server()).delete(rutaD(c, d)).set('Authorization', `Bearer ${tA}`).expect(404);
     expect((await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: d } })).estatus).toBeNull();
