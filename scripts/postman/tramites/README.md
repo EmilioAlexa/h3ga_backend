@@ -8,7 +8,7 @@ sub-colecciones.
 Prueba las 11 rutas de trámites con la misma URL que en Isaac (`GET /correcciones`; `GET`, `POST`, `PATCH` y `DELETE` de
 `/clientes/:id/correcciones`; `GET` y `PUT` de `…/unificacion-nss`; `GET` y `POST` de `…/unificacion-nss/secundarios`;
 `GET /catalogos/tipos-correccion`). **Necesita en la API los PR de trámites** (lectura, escritura y unificación de NSS); no
-incluye la regla D2 ni el dictamen F4.
+incluye el dictamen F4; la regla D2 (copia al cliente al finalizar la etapa 2) tiene su propia sub-colección en `scripts/postman/tramites-copia-cliente`.
 
 ## Qué contiene (95 peticiones)
 
