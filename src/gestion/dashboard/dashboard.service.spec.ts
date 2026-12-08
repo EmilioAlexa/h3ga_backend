@@ -38,6 +38,17 @@ describe('DashboardService', () => {
     expect(result.acciones_del_mes[0]).not.toHaveProperty('total');
     expect(result.resumen.asesores_activos).toBe(nombre === 'administrador' ? 4 : null);
   });
+  it('cuenta el estatus nulo como por_confirmar (COALESCE) en el conteo y en los pendientes, sin tocar si ni no', async () => {
+    const { service, queries } = fixture();
+    await service.obtener(asesor, 8);
+    const conteo = queries.find((q) => q.sql.includes('AS docs_por_confirmar'))!.sql;
+    expect(conteo).toContain("COALESCE(d.estatus, 'por_confirmar') = 'por_confirmar') AS docs_por_confirmar");
+    expect(conteo).toContain("d.estatus = 'si') AS docs_si");
+    expect(conteo).toContain("d.estatus = 'no') AS docs_no");
+    const pendientes = queries.find((q) => q.sql.includes('AS documento_id'))!.sql;
+    expect(pendientes).toContain("COALESCE(d.estatus, 'por_confirmar') AS estatus");
+    expect(pendientes).toContain("COALESCE(d.estatus, 'por_confirmar') IN ('por_confirmar', 'no')");
+  });
   it.each(['administrador financiero', 'supervisor', 'desconocido'])('rechaza %s sin consultar la base', async (nombre) => {
     const { service, prisma } = fixture();
     await expect(service.obtener({ ...asesor, roles: { nombre } }, 8)).rejects.toBeInstanceOf(ForbiddenException);

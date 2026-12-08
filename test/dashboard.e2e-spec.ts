@@ -69,7 +69,7 @@ describe.each(['/gestion/dashboard', '/ruta/dashboard'])('Dashboard %s (aplicaci
   const compromiso = (etapaId: string, fecha: string, completada: string | null = null) =>
     base.prisma.$executeRaw`UPDATE etapas_tramite SET fecha_compromiso = ${fecha}::date, fecha_completada = ${completada}::date,
       accion_a_realizar = 'Acción ficticia' WHERE id = ${etapaId}::uuid`;
-  const documento = (clienteId: string, estatus: 'si' | 'no' | 'por_confirmar', fechaCarga: string, subidoPor: string) =>
+  const documento = (clienteId: string, estatus: 'si' | 'no' | 'por_confirmar' | null, fechaCarga: string, subidoPor: string) =>
     base.prisma.documentos_clientes.create({
       data: { cliente_id: clienteId, tipo_documento_id: tipoDocumento.id, archivo_path: 'ficticio/ruta.pdf', nombre_archivo_original: 'ruta.pdf', mime_type: 'application/pdf', estatus, fecha_carga: new Date(fechaCarga), subido_por: subidoPor },
     });
@@ -240,6 +240,30 @@ describe.each(['/gestion/dashboard', '/ruta/dashboard'])('Dashboard %s (aplicaci
     const dos = await dashboard(tAsesor, '?limite=1');
     expect(dos.clientes_detenidos).toHaveLength(1);
     expect(dos.resumen.clientes_avance_detenido).toBe(2);
+  });
+
+  it('CP-157b documentos con estatus nulo cuentan como por_confirmar (COALESCE) en conteos, resumen y pendientes', async () => {
+    const dueno = await base.usuario('asesor', 'nulos');
+    const x = await cliente(dueno, { 0: 'Finalizado', 1: 'En proceso asesor' });
+    await documento(x.id, null, '2026-11-01T10:00:00-05:00', dueno);
+    await documento(x.id, 'por_confirmar', '2026-11-02T10:00:00-05:00', dueno);
+    await documento(x.id, 'si', '2026-11-03T10:00:00-05:00', dueno);
+    await documento(x.id, 'no', '2026-11-04T10:00:00-05:00', dueno);
+    const d = await dashboard(await base.tokenDe(dueno));
+    expect(d.documentos_por_estatus).toEqual({ si: 1, por_confirmar: 2, no: 1 });
+    expect(d.resumen.documentos_por_confirmar).toBe(2);
+    expect(d.resumen.documentos_con_observaciones).toBe(1);
+    expect(d.total_documentos_pendientes).toBe(3);
+    // El nulo sale como por_confirmar (nunca null) y entra en el orden por fecha de carga.
+    expect(d.documentos_pendientes.map((p) => p.estatus)).toEqual(['por_confirmar', 'por_confirmar', 'no']);
+    // Solo nulos: antes quedaban fuera de todo.
+    const solo = await base.usuario('asesor', 'solonulos');
+    const y = await cliente(solo, { 0: 'Finalizado', 1: 'En proceso asesor' });
+    await documento(y.id, null, '2026-11-01T10:00:00-05:00', solo);
+    const dn = await dashboard(await base.tokenDe(solo));
+    expect(dn.documentos_por_estatus).toEqual({ si: 0, por_confirmar: 1, no: 0 });
+    expect(dn.total_documentos_pendientes).toBe(1);
+    expect(dn.documentos_pendientes[0].estatus).toBe('por_confirmar');
   });
 
   it('CP-158 alcance por rol: el auxiliar solo ve sus clientes autorizados activos; el administrador ve todo con asesores y carga', async () => {

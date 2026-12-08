@@ -72,18 +72,18 @@ export class DashboardService {
         (SELECT count(*)::int FROM acciones WHERE estado = 'proxima') AS acciones_proximas_mes,
         (SELECT count(*)::int FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE r.nombre = 'asesor' AND u.activo) AS asesores_activos,
         (SELECT count(*)::int FROM documentos_clientes d JOIN info i ON i.id = d.cliente_id WHERE i.activo AND d.estatus = 'si') AS docs_si,
-        (SELECT count(*)::int FROM documentos_clientes d JOIN info i ON i.id = d.cliente_id WHERE i.activo AND d.estatus = 'por_confirmar') AS docs_por_confirmar,
+        (SELECT count(*)::int FROM documentos_clientes d JOIN info i ON i.id = d.cliente_id WHERE i.activo AND COALESCE(d.estatus, 'por_confirmar') = 'por_confirmar') AS docs_por_confirmar,
         (SELECT count(*)::int FROM documentos_clientes d JOIN info i ON i.id = d.cliente_id WHERE i.activo AND d.estatus = 'no') AS docs_no FROM info`),
       query<ClientesPorEtapa>(Prisma.sql`SELECT ep.numero_paso::int AS numero_paso, ep.nombre, count(i.id) FILTER (WHERE i.activo)::int AS clientes
         FROM etapas_proceso ep LEFT JOIN info i ON i.paso = ep.numero_paso
         WHERE ep.numero_paso BETWEEN 0 AND 15 GROUP BY ep.numero_paso, ep.nombre ORDER BY ep.numero_paso`),
       query<ConTotal<DocumentoPendiente>>(Prisma.sql`SELECT d.id AS documento_id, i.id AS cliente_id, i.nombre AS cliente_nombre,
-        d.tipo_documento_id::int AS tipo_documento_id, td.nombre AS tipo_documento, d.estatus,
+        d.tipo_documento_id::int AS tipo_documento_id, td.nombre AS tipo_documento, COALESCE(d.estatus, 'por_confirmar') AS estatus,
         d.fecha_carga, d.subido_por AS subido_por_id,
         CASE WHEN us.id IS NULL THEN NULL ELSE concat_ws(' ', us.nombre, us.apellido_paterno) END AS subido_por_nombre,
         i.etapa AS etapa_actual, count(*) OVER ()::int AS total
         FROM documentos_clientes d JOIN info i ON i.id = d.cliente_id JOIN tipo_documento td ON td.id = d.tipo_documento_id
-        LEFT JOIN usuarios us ON us.id = d.subido_por WHERE i.activo AND d.estatus IN ('por_confirmar', 'no')
+        LEFT JOIN usuarios us ON us.id = d.subido_por WHERE i.activo AND COALESCE(d.estatus, 'por_confirmar') IN ('por_confirmar', 'no')
         ORDER BY d.fecha_carga, d.id LIMIT ${limite}`),
       query<ConTotal<AccionDelMes>>(Prisma.sql`SELECT a.cliente_id, a.cliente_nombre, a.asesor_id,
         CASE WHEN u.id IS NULL THEN NULL ELSE concat_ws(' ', u.nombre, u.apellido_paterno) END AS asesor_nombre,
