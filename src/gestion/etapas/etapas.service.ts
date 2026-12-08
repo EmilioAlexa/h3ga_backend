@@ -18,8 +18,10 @@ import {
   EtapaTramiteRespuesta,
   HistorialEtapaRespuesta,
 } from './dto/etapas-respuesta.dto';
+import { copiarCorreccionesAlCliente } from '../tramites/aplicar-correcciones';
 import { AvanceInvalidoError, calcularAvance, esReactivacion, NombreEstatus } from './reglas-avance';
 
+const PASO_CORRECCION_DATOS = 2;
 const CLIENTE_PAUSADO = 'El cliente está pausado.';
 const ETAPA_NO_ENCONTRADA = 'Etapa no encontrada.';
 
@@ -111,9 +113,9 @@ export class EtapasService {
   // cambios simultáneos no se pisen. Solo un cambio de estatus genera fila de historial. Un cliente pausado no se
   // modifica (409).
   //
-  // BRECHA CONOCIDA (regla D2): al finalizar la etapa 2 (corrección de datos personales) el backend de Isaac copia
-  // las correcciones F2 al expediente del cliente. Aquí NO se hace (queda fuera de este port): finalizar la etapa
-  // 2 funciona como cualquier otra etapa y no falla, pero el expediente no se actualiza.
+  // Regla D2 (aprobada por Gael): al pasar la etapa 2 (corrección de datos personales) a Finalizado se copian al cliente los datos
+  // corregidos de las correcciones F2, en esta misma transacción (ver copiarCorreccionesAlCliente): si la copia falla, el cambio
+  // de estatus se revierte también.
   async cambiarEstatus(
     usuario: UsuarioEtapas,
     clienteId: string,
@@ -169,6 +171,10 @@ export class EtapasService {
       }
 
       await tx.etapas_tramite.update({ where: { id: etapa.id }, data: cambios });
+      if (cambiaEstatus && nuevo === 'Finalizado') {
+        const paso = await tx.etapas_proceso.findUnique({ where: { id: etapa.etapa_id }, select: { numero_paso: true } });
+        if (paso?.numero_paso === PASO_CORRECCION_DATOS) await copiarCorreccionesAlCliente(tx, cliente.id);
+      }
       // Un compromiso movido a un día cuya alerta ya existía y estaba atendida la deja pendiente otra vez.
       if (dto.fecha_compromiso && dto.fecha_compromiso !== fechaATexto(etapa.fecha_compromiso)) {
         await reabrirAvisoAtendido(tx, { etapaTramiteId: etapa.id }, dto.fecha_compromiso);

@@ -417,12 +417,11 @@ describe('Etapas con PostgreSQL de pruebas', () => {
     await pedir('post', `/api/clientes/${clienteId}/etapas`, tFin, { etapa_id: pasoId[0], estatus_id: estatus['Por iniciar'] }).expect(403);
   });
 
-  // Brecha conocida: la regla D2 queda fuera de este port. Finalizar la etapa 2 no falla.
-  it('finalizar la etapa 2 (corrección de datos personales) funciona y no falla aunque la regla D2 no esté', async () => {
+  // La regla D2 (copia al expediente) se prueba en tramites-copia-cliente.e2e-spec.ts. Aquí: finalizar la etapa 2 sin correcciones funciona.
+  it('finalizar la etapa 2 (corrección de datos personales) sin correcciones funciona y no falla', async () => {
     const { ruta, etapaId } = await clienteConEtapas(asesorA, 'etapa-2', 2, 'En proceso asesor', 50);
     const r = await pedir('patch', ruta, tA, { estatus_id: estatus['Finalizado'] }).expect(200);
     expect(r.body).toMatchObject({ estatus_id: estatus['Finalizado'], avance_porcentaje: 100 });
     expect(await prisma.etapas_tramite_historial.count({ where: { etapa_tramite_id: etapaId } })).toBe(1);
   });
-  it.todo('D2: al finalizar la etapa 2 se copian las correcciones F2 (CURP, RFC, fecha de nacimiento, sexo, nombre) al expediente del cliente (pendiente: la regla D2 queda fuera de este port)');
 });
