@@ -1,4 +1,4 @@
-import { columnaDeCorreccion, errorDeDatoCorrecto } from './reglas-correcciones';
+import { columnaDeCorreccion, errorDeDatoCorrecto, esMismoValor, valorParaCliente } from './reglas-correcciones';
 
 // Qué correcciones F2 modifican el expediente y cómo se valida su dato_correcto.
 const CURP = 'Corrección de CURP';
@@ -80,5 +80,48 @@ describe('errorDeDatoCorrecto', () => {
 
   it('el nombre solo exige texto no vacío', () => {
     expect(errorDeDatoCorrecto(NOMBRE, 'María Fernanda')).toBeNull();
+  });
+});
+
+describe('valorParaCliente (qué se copia al expediente al finalizar la etapa 2)', () => {
+  it('CURP y RFC válidos se copian en mayúsculas y sin espacios en los extremos', () => {
+    expect(valorParaCliente('curp', '  pepj700517hqrrrn09 ')).toBe('PEPJ700517HQRRRN09');
+    expect(valorParaCliente('rfc', ' pepj700517ab1 ')).toBe('PEPJ700517AB1');
+  });
+
+  it.each([null, undefined, '', '   '])('un dato vacío (%j) nunca se copia, en ningún campo', (vacio) => {
+    for (const columna of ['curp', 'rfc', 'fecha_nacimiento', 'sexo', 'nombre'] as const) expect(valorParaCliente(columna, vacio)).toBeNull();
+  });
+
+  it('un dato con formato inválido no se copia', () => {
+    expect(valorParaCliente('curp', 'CURP-MALA')).toBeNull();
+    expect(valorParaCliente('rfc', 'XX')).toBeNull();
+    expect(valorParaCliente('fecha_nacimiento', '1980-02-30')).toBeNull();
+    expect(valorParaCliente('fecha_nacimiento', '30/01/1980')).toBeNull();
+    expect(valorParaCliente('sexo', 'otro')).toBeNull();
+    expect(valorParaCliente('sexo', 'Hombre')).toBeNull();
+  });
+
+  it('la fecha de nacimiento futura no se copia (igual que en el alta)', () => {
+    expect(valorParaCliente('fecha_nacimiento', '2999-01-01')).toBeNull();
+    expect(valorParaCliente('fecha_nacimiento', '1980-01-31')).toBe('1980-01-31');
+  });
+
+  it('sexo hombre o mujer y un nombre con texto se copian tal cual (sin espacios en los extremos)', () => {
+    expect(valorParaCliente('sexo', 'mujer')).toBe('mujer');
+    expect(valorParaCliente('nombre', '  María José ')).toBe('María José');
+  });
+});
+
+describe('esMismoValor', () => {
+  it('compara CURP y RFC sin distinguir mayúsculas y el resto de forma exacta', () => {
+    expect(esMismoValor('curp', 'pepj700517hqrrrn09', 'PEPJ700517HQRRRN09')).toBe(true);
+    expect(esMismoValor('rfc', 'PEPJ700517AB1', 'PEPJ700517AB2')).toBe(false);
+    expect(esMismoValor('nombre', 'Rosa', 'rosa')).toBe(false);
+    expect(esMismoValor('sexo', 'mujer', 'mujer')).toBe(true);
+  });
+
+  it('un valor actual nulo nunca es igual', () => {
+    expect(esMismoValor('curp', null, 'PEPJ700517HQRRRN09')).toBe(false);
   });
 });

@@ -45,6 +45,14 @@ function montar(opciones: { cliente?: { id: string; pausado: boolean } | null } 
     $executeRaw: jest.fn().mockResolvedValue(0),
     etapas_tramite: { findUniqueOrThrow: jest.fn(), update: jest.fn().mockResolvedValue({}) },
     etapas_tramite_historial: { create: jest.fn().mockResolvedValue({}) },
+    // Para la regla D2 (copiar las correcciones F2 al cliente al finalizar la etapa 2). Por omisión la etapa es la del paso 5.
+    etapas_proceso: { findUnique: jest.fn().mockResolvedValue({ numero_paso: 5 }) },
+    correcciones_cliente: { findMany: jest.fn().mockResolvedValue([]) },
+    clientes: {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ curp: null, rfc: null, fecha_nacimiento: null, sexo: null, nombre: 'Rosa' }),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+    },
   };
   const prisma = {
     clientes: { findFirst: jest.fn().mockResolvedValue(cliente) },
@@ -343,13 +351,59 @@ describe('EtapasService', () => {
       expect(r).toMatchObject({ fecha_compromiso: '2026-11-12', fecha_completada: '2026-11-10' });
     });
 
-    // Brecha conocida del port: ver la nota en EtapasService.cambiarEstatus.
-    it('finalizar la etapa 2 no falla (la regla D2 no se aplica)', async () => {
-      const m = conEtapa({ etapa_id: 3, estatus_id: 4 });
-      await expect(m.service.cambiarEstatus(usuario('asesor'), CLIENTE, ETAPA, { estatus_id: 6 })).resolves.toBeDefined();
-      expect(m.tx.etapas_tramite_historial.create).toHaveBeenCalledTimes(1);
+    describe('regla D2: finalizar la etapa 2 copia las correcciones F2 al cliente, en la misma transacción', () => {
+      const SEXO = 'Corrección de Sexo / Género';
+      const conPaso2 = (extra: Record<string, unknown> = {}) => {
+        const m = conEtapa({ estatus_id: 4, ...extra });
+        m.tx.etapas_proceso.findUnique.mockResolvedValue({ numero_paso: 2 });
+        m.tx.correcciones_cliente.findMany.mockResolvedValue([{ dato_correcto: 'mujer', tipo_correccion: { nombre: SEXO } }]);
+        return m;
+      };
+
+      it('al pasar la etapa 2 a Finalizado copia el dato corregido, con el cliente bloqueado, antes de devolver', async () => {
+        const m = conPaso2();
+        await m.service.cambiarEstatus(usuario('asesor'), CLIENTE, ETAPA, { estatus_id: 6 });
+        expect(m.tx.etapas_proceso.findUnique.mock.calls[0][0].where).toEqual({ id: 5 });
+        expect(m.tx.clientes.update).toHaveBeenCalledWith({ where: { id: CLIENTE }, data: { sexo: 'mujer' } });
+        expect(m.prisma.$transaction).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([3, 7])('al finalizar la etapa del paso %i no toca al cliente', async (paso) => {
+        const m = conPaso2();
+        m.tx.etapas_proceso.findUnique.mockResolvedValue({ numero_paso: paso });
+        await m.service.cambiarEstatus(usuario('asesor'), CLIENTE, ETAPA, { estatus_id: 6 });
+        expect(m.tx.clientes.update).not.toHaveBeenCalled();
+        expect(m.tx.correcciones_cliente.findMany).not.toHaveBeenCalled();
+      });
+
+      it.each([3, 4, 7, 8, 9])('la etapa 2 que pasa a un estatus distinto de Finalizado (%i) no copia nada', async (estatus) => {
+        const m = conPaso2({ avance_porcentaje: 40 });
+        await m.service.cambiarEstatus(usuario('asesor'), CLIENTE, ETAPA, { estatus_id: estatus, avance_porcentaje: 40, motivo_rechazo: 'x' });
+        expect(m.tx.clientes.update).not.toHaveBeenCalled();
+        expect(m.tx.etapas_proceso.findUnique).not.toHaveBeenCalled();
+      });
+
+      it('si la etapa 2 ya estaba Finalizada y no cambia el estatus, no vuelve a copiar', async () => {
+        const m = conPaso2({ estatus_id: 6, avance_porcentaje: 100 });
+        await m.service.cambiarEstatus(usuario('asesor'), CLIENTE, ETAPA, { accion_a_realizar: 'nota' });
+        expect(m.tx.clientes.update).not.toHaveBeenCalled();
+      });
+
+      it('si la copia falla, el error sale y no se registra el historial (la transacción se revierte)', async () => {
+        const m = conPaso2();
+        m.tx.clientes.update.mockRejectedValue(new Error('falla en clientes'));
+        await expect(m.service.cambiarEstatus(usuario('asesor'), CLIENTE, ETAPA, { estatus_id: 6 })).rejects.toThrow('falla en clientes');
+        expect(m.tx.etapas_tramite_historial.create).not.toHaveBeenCalled();
+      });
+
+      it('un dato corregido inválido no impide finalizar la etapa: se omite el campo y el estatus cambia', async () => {
+        const m = conPaso2();
+        m.tx.correcciones_cliente.findMany.mockResolvedValue([{ dato_correcto: 'otro', tipo_correccion: { nombre: SEXO } }]);
+        await expect(m.service.cambiarEstatus(usuario('asesor'), CLIENTE, ETAPA, { estatus_id: 6 })).resolves.toBeDefined();
+        expect(m.tx.clientes.update).not.toHaveBeenCalled();
+        expect(m.tx.etapas_tramite_historial.create).toHaveBeenCalledTimes(1);
+      });
     });
-    it.todo('D2: al finalizar la etapa 2 (corrección de datos personales) se copian las correcciones F2 al expediente del cliente (pendiente: la regla D2 queda fuera de este port)');
   });
 
   describe('historial y catálogos', () => {

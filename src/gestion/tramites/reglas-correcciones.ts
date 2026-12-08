@@ -1,6 +1,6 @@
-import { CURP_FORMATO, FechaCalendario, RFC_FORMATO } from '../../clientes/dto/cliente-validaciones';
+import { CURP_FORMATO, FechaCalendario, NacimientoNoFuturo, RFC_FORMATO } from '../../clientes/dto/cliente-validaciones';
 
-// Qué correcciones F2 modifican el expediente (clientes) cuando la etapa 2 se finaliza (regla D2, en otro PR): CURP, RFC,
+// Qué correcciones F2 modifican el expediente (clientes) cuando la etapa 2 se finaliza: CURP, RFC,
 // fecha de nacimiento, sexo y nombre. Las demás (Acta, AFORE, Actualización IMSS, Otro, Domicilio, INE, Unificación de NSS) solo
 // registran el trámite. Se identifican por el nombre del catálogo `tipo_correccion`. Aquí solo se valida que `dato_correcto` sea
 // utilizable: así el expediente nunca recibirá un dato malo cuando se aplique.
@@ -15,6 +15,7 @@ const COLUMNA_POR_TIPO: Readonly<Record<string, ColumnaCorregible>> = {
 };
 
 const fechaCalendario = new FechaCalendario();
+const nacimientoNoFuturo = new NacimientoNoFuturo();
 
 export function columnaDeCorreccion(nombreTipo: string): ColumnaCorregible | undefined {
   // hasOwn: un nombre como "constructor" no debe resolver a algo del prototipo.
@@ -41,4 +42,34 @@ export function errorDeDatoCorrecto(nombreTipo: string, dato?: string | null): s
     case 'nombre':
       return null;
   }
+}
+
+// Valor que se copia al expediente (clientes) al finalizar la etapa 2, o null si no se debe copiar. Aplica la misma validación del
+// alta de clientes: CURP y RFC en mayúsculas y con su formato, fecha de nacimiento real y no futura, sexo "hombre" o "mujer" y
+// nombre con texto. Un dato vacío o inválido da null (nunca se sobrescribe con él); el que llama omite ese campo y sigue con el resto.
+export function valorParaCliente(columna: ColumnaCorregible, dato?: string | null): string | null {
+  const valor = dato?.trim();
+  if (!valor) return null;
+  switch (columna) {
+    case 'curp': {
+      const curp = valor.toUpperCase();
+      return CURP_FORMATO.test(curp) ? curp : null;
+    }
+    case 'rfc': {
+      const rfc = valor.toUpperCase();
+      return RFC_FORMATO.test(rfc) ? rfc : null;
+    }
+    case 'fecha_nacimiento':
+      return fechaCalendario.validate(valor) && nacimientoNoFuturo.validate(valor) ? valor : null;
+    case 'sexo':
+      return valor === 'hombre' || valor === 'mujer' ? valor : null;
+    case 'nombre':
+      return valor;
+  }
+}
+
+// Si el valor corregido ya es el del expediente (CURP y RFC sin distinguir mayúsculas), no hay nada que copiar.
+export function esMismoValor(columna: ColumnaCorregible, actual: string | null, nuevo: string): boolean {
+  if (actual === null) return false;
+  return columna === 'curp' || columna === 'rfc' ? actual.trim().toUpperCase() === nuevo : actual === nuevo;
 }
