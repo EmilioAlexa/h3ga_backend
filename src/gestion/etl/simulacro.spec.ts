@@ -199,6 +199,45 @@ describe('simularCarga: clasificación', () => {
     expect(r.grupos.duplicados).toHaveLength(1);
   });
 
+  it('la base con el formato del Excel (Casado (a), Sí, H) no produce diferencias falsas', async () => {
+    const e = await existenteDe(1, {
+      estadoCivil: 'Casado (a)',
+      sexo: 'H',
+      tieneIssste: 'NO',
+      requiereContadora: 'No',
+    });
+    const { r } = await correr([celdas(1)], [e]);
+    expect(r.grupos.duplicados).toHaveLength(1);
+    expect(r.grupos.inconsistentes).toHaveLength(0);
+  });
+
+  it('la base con el formato del alta (enum en minúsculas) tampoco', async () => {
+    const e = await existenteDe(1, {
+      estadoCivil: 'casado',
+      sexo: 'hombre',
+      tieneIssste: 'no',
+      requiereContadora: 'no',
+    });
+    const { r } = await correr([celdas(1)], [e]);
+    expect(r.grupos.duplicados).toHaveLength(1);
+  });
+
+  it('un valor realmente distinto en esos campos sí se reporta', async () => {
+    const e = await existenteDe(1, {
+      estadoCivil: 'Soltero (a)',
+      sexo: 'mujer',
+      tieneIssste: 'Sí',
+      requiereContadora: 'por_confirmar',
+    });
+    const { r } = await correr([celdas(1)], [e]);
+    expect(r.grupos.inconsistentes[0].camposDiferentes).toEqual([
+      'sexo',
+      'estado_civil',
+      'tiene_issste',
+      'requiere_contadora',
+    ]);
+  });
+
   it('misma CURP con datos distintos: inconsistente y lista los campos que difieren, sin sus valores', async () => {
     const e = await existenteDe(1, {
       telefono: '5500000000',

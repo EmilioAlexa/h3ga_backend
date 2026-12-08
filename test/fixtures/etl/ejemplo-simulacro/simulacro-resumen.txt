@@ -1,0 +1,27 @@
+CORRIDA DE PRUEBA (solo lectura): no se escribió nada en la base.
+Archivo: FORMATO_CONTROL_OPERATIVO_FICTICIO.xlsx
+Ejecutor: comando
+Fecha de referencia: 2026-12-08
+
+Renglones leídos:  54  (restos de fórmulas ignorados: 0)
+  Nuevos:          42
+  Duplicados:      3
+  Inconsistentes:  1
+  Rechazados:      8
+Conciliación: OK (la suma de los cuatro grupos es igual a los leídos)
+Consultas de lectura a la base: 1
+
+Campos que difieren en los inconsistentes:
+  afore: 1
+  telefono: 1
+
+Rechazos por columna de origen:
+  CURP: 2
+  Asesor: 1
+  Etapa 1: 1
+  Fecha de nacimiento: 1
+  Nombre del cliente: 1
+  NSS: 1
+  Semanas IMSS reconocidas: 1
+
+El detalle de cada renglón está en simulacro.csv (CURP, RFC y NSS enmascarados).

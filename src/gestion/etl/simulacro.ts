@@ -1,6 +1,11 @@
 import { marcarDuplicados } from './duplicados';
 import { esRenglonVacio, leerHojaClientes } from './lector-excel';
 import { MapaAsesores } from './mapa-asesores';
+import {
+  normalizarConfirmacion,
+  normalizarEstadoCivil,
+  normalizarSexo,
+} from './normalizacion-base';
 import { enmascarar, esRutinario } from './reporte';
 import { DatosCliente, RenglonCrudo, RenglonValidado } from './tipos';
 import { validarRenglon } from './validador-renglon';
@@ -148,8 +153,12 @@ const CAMPOS: [
   ['curp', (d) => d.curp, (e) => e.curp],
   ['rfc', (d) => d.rfc, (e) => e.rfc],
   ['nss', (d) => d.nss, (e) => e.nss],
-  ['sexo', (d) => d.sexo, (e) => e.sexo],
-  ['estado_civil', (d) => d.estadoCivil, (e) => e.estadoCivil],
+  ['sexo', (d) => normalizarSexo(d.sexo), (e) => normalizarSexo(e.sexo)],
+  [
+    'estado_civil',
+    (d) => normalizarEstadoCivil(d.estadoCivil),
+    (e) => normalizarEstadoCivil(e.estadoCivil),
+  ],
   [
     'dependientes_economicos',
     (d) => d.dependientesEconomicos,
@@ -168,11 +177,15 @@ const CAMPOS: [
     (d) => d.semanasARecuperar,
     (e) => e.semanasARecuperar,
   ],
-  ['tiene_issste', (d) => d.tieneIssste, (e) => e.tieneIssste],
+  [
+    'tiene_issste',
+    (d) => normalizarConfirmacion(d.tieneIssste),
+    (e) => normalizarConfirmacion(e.tieneIssste),
+  ],
   [
     'requiere_contadora',
-    (d) => d.requiereContadora,
-    (e) => e.requiereContadora,
+    (d) => normalizarConfirmacion(d.requiereContadora),
+    (e) => normalizarConfirmacion(e.requiereContadora),
   ],
   [
     'observaciones_generales',

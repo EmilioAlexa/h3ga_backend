@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { ClientesLecturaPrisma } from '../src/gestion/etl/clientes-lectura';
 import { MapaAsesores } from '../src/gestion/etl/mapa-asesores';
 import { ROL_ASESOR } from '../src/gestion/avisos/alcance-clientes';
+import { ejecutar } from '../src/gestion/etl/simulacro.cli';
 import { simularCarga } from '../src/gestion/etl/simulacro';
 import {
   csvDeSimulacro,
@@ -245,6 +249,55 @@ describeConBase('simulacro contra PostgreSQL: cero escrituras', () => {
       expect(salida).not.toContain(curpDe(n));
       expect(salida).not.toContain(rfcDe(n));
       expect(salida).not.toContain(nssDe(n));
+    }
+  });
+
+  it('el comando: imprime solo conteos, escribe los dos archivos enmascarados fuera del repo y no cambia ninguna tabla', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'etl-cli-'));
+    try {
+      const excel = join(dir, 'ficticio.xlsx');
+      writeFileSync(
+        excel,
+        await libro([
+          celdas(1),
+          celdas(2),
+          celdas(3),
+          celdas(4, { CURP: curpDe(3) }),
+          celdas(6, { CURP: 'NOESUNACURP' }),
+        ]),
+      );
+      const antes = await conteoDeTodasLasTablas(sembrador);
+      const salida: string[] = [];
+      const codigo = await ejecutar(
+        [
+          '--excel',
+          excel,
+          '--salida',
+          join(dir, 'reporte'),
+          '--equivalencias',
+          '{"Lic. Marco Hernández":"marco.hernandez@ejemplo.test"}',
+        ],
+        { DATABASE_URL: URL },
+        (l) => salida.push(l),
+      );
+      expect(codigo).toBe(0);
+      const consola = salida.join('\n');
+      expect(consola).toMatch(/Nuevos: 1/);
+      expect(consola).toMatch(/Duplicados: 2/);
+      expect(consola).toMatch(/Inconsistentes: 1/);
+      expect(consola).toMatch(/Rechazados: 1/);
+      const archivos =
+        consola +
+        readFileSync(join(dir, 'reporte', 'simulacro.csv'), 'utf8') +
+        readFileSync(join(dir, 'reporte', 'simulacro-resumen.txt'), 'utf8');
+      for (const n of [1, 2, 3, 4]) {
+        expect(archivos).not.toContain(curpDe(n));
+        expect(archivos).not.toContain(rfcDe(n));
+        expect(archivos).not.toContain(nssDe(n));
+      }
+      expect(await conteoDeTodasLasTablas(sembrador)).toEqual(antes);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

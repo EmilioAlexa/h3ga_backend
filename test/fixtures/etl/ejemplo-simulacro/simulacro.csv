@@ -1,0 +1,55 @@
+﻿grupo,fila,id_excel,curp,rfc,nss,motivos,campos_que_difieren,coincide_por,fila_original,advertencias
+nuevos,8,3,••••••••••••••BV55,•••••••••0KJ8,•••••••9318,,,,,Nombre del cliente: nombre_propio | Teléfono: telefono_normalizado
+nuevos,9,4,••••••••••••••SHV8,•••••••••7SGN,•••••••6820,,,,,
+nuevos,10,5,••••••••••••••BCG3,•••••••••4XV4,•••••••9397,,,,,
+nuevos,11,6,••••••••••••••RXI5,•••••••••1PIL,•••••••4230,,,,,
+nuevos,12,7,••••••••••••••JPX7,•••••••••5UMK,,,,,,Nombre del cliente: espacios | Nombre del cliente: nombre_propio | Fecha ingreso: fecha_de_texto
+nuevos,13,8,••••••••••••••MCM2,•••••••••4ZMA,•••••••2802,,,,,
+nuevos,14,9,••••••••••••••DDF7,•••••••••0V27,•••••••5237,,,,,
+nuevos,15,10,••••••••••••••NF68,•••••••••9D0L,•••••••5996,,,,,Email: correo_normalizado | CURP: curp_normalizada
+nuevos,16,11,••••••••••••••FBS6,•••••••••95WW,•••••••7540,,,,,
+nuevos,17,12,••••••••••••••VQG9,•••••••••478I,,,,,,
+nuevos,18,13,••••••••••••••RZ68,•••••••••3F41,•••••••7001,,,,,Régimen seguridad social: catalogo_normalizado
+nuevos,19,14,••••••••••••••FHN6,•••••••••2STY,•••••••4572,,,,,
+nuevos,20,15,••••••••••••••WBJ5,•••••••••89RB,•••••••5247,,,,,
+nuevos,21,16,••••••••••••••JXE8,•••••••••6G10,•••••••2845,,,,,CURP: curp_normalizada | NSS: nss_normalizado
+nuevos,22,17,••••••••••••••WK60,•••••••••1FQC,•••••••7922,,,,,
+nuevos,23,18,••••••••••••••ZLQ1,•••••••••5LU9,,,,,,
+nuevos,24,19,••••••••••••••SMR7,•••••••••1GBN,•••••••2136,,,,,Teléfono: telefono_normalizado | NSS: nss_normalizado
+nuevos,25,20,••••••••••••••MY75,•••••••••0182,•••••••9650,,,,,
+nuevos,26,21,••••••••••••••HFF5,•••••••••52IF,•••••••7077,,,,,
+nuevos,27,22,••••••••••••••VRR0,•••••••••01RN,•••••••4441,,,,,Fecha ingreso: fecha_de_texto
+nuevos,28,23,••••••••••••••WCH5,•••••••••0ANN,•••••••5987,,,,,
+nuevos,29,24,••••••••••••••ZZJ0,•••••••••42MS,•••••••5240,,,,,
+nuevos,30,25,••••••••••••••HP51,•••••••••39DX,•••••••2476,,,,,Fecha de nacimiento: fecha_de_texto | AFORE: catalogo_normalizado
+nuevos,31,26,••••••••••••••TRD5,•••••••••38X0,•••••••0907,,,,,
+nuevos,32,27,••••••••••••••PJ99,•••••••••1VQW,•••••••1723,,,,,
+nuevos,33,28,••••••••••••••LBT2,•••••••••38EI,•••••••6195,,,,,
+nuevos,34,29,••••••••••••••RQE1,•••••••••9ALB,•••••••4030,,,,,
+nuevos,35,30,••••••••••••••CG61,•••••••••4IGT,•••••••5485,,,,,
+nuevos,36,31,••••••••••••••ZGB4,•••••••••3BYC,•••••••9870,,,,,Teléfono: telefono_normalizado | Fecha ingreso: fecha_de_texto
+nuevos,37,32,••••••••••••••GJ96,•••••••••6PI6,•••••••1351,,,,,
+nuevos,38,33,••••••••••••••HPA2,•••••••••8HFS,•••••••8341,,,,,"CURP: curp_no_coincide_con_nacimiento: la fecha de la CURP difiere de la fecha de nacimiento. | posible_duplicado: mismo nombre y fecha de nacimiento que la fila 14, con otro CURP."
+nuevos,39,34,••••••••••••••LG36,•••••••••36UR,•••••••7139,,,,,Semanas a recuperar: semanas_no_numericas: las semanas no son un número y se cargan en 0.
+nuevos,40,35,••••••••••••••BN18,•••••••••7A5W,•••••••1648,,,,,
+nuevos,41,36,••••••••••••••VLU2,•••••••••3JSS,•••••••6643,,,,,
+nuevos,42,37,••••••••••••••HH41,•••••••••6S6F,•••••••2920,,,,,
+nuevos,43,38,••••••••••••••SZS8,•••••••••8HNQ,•••••••0837,,,,,Etapa 1: avance_fuera_de_rango: En proceso va de 20 a 90; se lleva al valor más cercano.
+nuevos,44,39,••••••••••••••ZD79,•••••••••7EUL,•••••••9795,,,,,Etapa 1: bloqueado_sin_motivo: el Excel no trae motivo de bloqueo.
+nuevos,45,40,••••••••••••••RXT2,•••••••••2HUN,•••••••4307,,,,,"Ley probable: ley_desconocido: el ley probable no está en el catálogo; se carga ""No determinado""."
+nuevos,46,41,••••••••••••••QS91,•••••••••70TE,•••••••4852,,,,,
+nuevos,47,42,••••••••••••••ZR60,•••••••••7ME0,•••••••1774,,,,,Etapa 11: avance_no_multiplo_de_10: el avance no es múltiplo de 10 y se carga tal cual.
+nuevos,48,43,••••••••••••••GSF7,•••••••••1NVH,•••••••8736,,,,,
+nuevos,56,51,••••••••••••••LMA2,•••••••••052Q,•••••••1904,,,,,
+duplicados,6,1,••••••••••••••WL04,•••••••••902M,•••••••9787,Ya existe en la base con los mismos datos.,,curp | rfc | nss,,
+duplicados,58,53,••••••••••••••VQG9,•••••••••4ICN,•••••••7123,CURP duplicado en el archivo: ya aparece en la fila 17.,,,17,CURP: curp_no_coincide_con_nacimiento: la fecha de la CURP difiere de la fecha de nacimiento.
+duplicados,59,54,••••••••••••••XZP2,•••••••••3DFR,•••••••9650,NSS duplicado en el archivo: ya aparece en la fila 25.,,,25,
+inconsistentes,7,2,••••••••••••••SX91,•••••••••3C9S,,Ya existe en la base con datos distintos.,telefono | afore,curp | rfc,,
+rechazados,49,44,•••••••••••••JVFT,•••••••••8EV9,•••••••2520,CURP: La CURP no tiene el formato oficial de 18 caracteres.,,,,
+rechazados,50,45,••••••••••••••ZC31,•••••••••23LK,•••••••3022,CURP: La CURP trae una fecha de nacimiento que no existe.,,,,
+rechazados,51,46,••••••••••••••YZM9,•••••••••6M1F,•••••••3752,"Fecha de nacimiento: La fecha de nacimiento no tiene un formato de fecha válido (dd/mm/aaaa, aaaa-mm-dd o dd-mmm-aaaa).",,,,
+rechazados,52,47,••••••••••••••RLS5,•••••••••8ASN,•••••1726,NSS: El NSS no tiene exactamente 11 dígitos.,,,,
+rechazados,53,48,••••••••••••••FKF7,•••••••••60Z5,•••••••7837,Nombre del cliente: El nombre del cliente viene vacío.,,,,
+rechazados,54,49,••••••••••••••JBU4,•••••••••6QNG,•••••••4049,Asesor: Asesor sin equivalencia: Lic. Pedro Gómez.,,,,
+rechazados,55,50,••••••••••••••QH39,•••••••••2025,•••••••1648,Etapa 1: El estatus de la etapa no está en el catálogo.,,,,
+rechazados,57,52,••••••••••••••GHW0,•••••••••332C,•••••••1721,Semanas IMSS reconocidas: Las semanas deben ser un número entero de 0 en adelante.,,,,

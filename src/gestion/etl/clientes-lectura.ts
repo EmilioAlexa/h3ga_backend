@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../../generated/prisma/client';
+import { UsuarioBuscado, UsuariosLookup } from './mapa-asesores';
 import {
   ClienteExistente,
   ClientesLectura,
@@ -91,6 +92,26 @@ export class ClientesLecturaPrisma implements ClientesLectura {
         }
       }
       return [...encontrados.values()];
+    });
+  }
+}
+
+// Búsqueda de un usuario por correo (para resolver al asesor del Excel), también de solo lectura.
+export class UsuariosLecturaPrisma implements UsuariosLookup {
+  constructor(private readonly db: Pick<PrismaClient, '$transaction'>) {}
+
+  async buscarPorCorreo(correo: string): Promise<UsuarioBuscado | null> {
+    return this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const u = await tx.usuarios.findFirst({
+        where: { correo_electronico: { equals: correo, mode: 'insensitive' } },
+        select: {
+          id: true,
+          activo: true,
+          roles: { select: { nombre: true } },
+        },
+      });
+      return u ? { id: u.id, activo: u.activo, rol: u.roles.nombre } : null;
     });
   }
 }
