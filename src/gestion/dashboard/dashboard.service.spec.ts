@@ -15,7 +15,7 @@ function fixture(empty = false) {
     if (sql.includes('FROM acciones a')) return empty ? [] : [{ cliente_id: 'c', total: 12 }];
     return [];
   }) };
-  return { service: new DashboardService(prisma as never), prisma, queries };
+  return { service: new DashboardService(prisma as never, { ahora: () => new Date('2026-11-24T15:00:00Z') } as never), prisma, queries };
 }
 
 describe('DashboardService', () => {
