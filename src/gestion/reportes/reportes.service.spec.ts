@@ -8,7 +8,7 @@ const AHORA = new Date('2026-11-15T14:00:00Z');
 
 interface Consulta { sql: string; values: unknown[] }
 
-function fixture(respuestas: { conteos?: unknown[]; finalizadosTotal?: unknown[]; finalizadosLista?: unknown[]; vencimientosConteo?: unknown[]; vencimientosLista?: unknown[]; nuevos?: unknown[] } = {}) {
+function fixture(respuestas: { conteos?: unknown[]; finalizadosTotal?: unknown[]; finalizadosLista?: unknown[]; vencimientosConteo?: unknown[]; vencimientosLista?: unknown[]; nuevos?: unknown[]; rechazoTotales?: unknown[]; motivos?: unknown[]; trazabilidad?: unknown[]; porAsesor?: unknown[] } = {}) {
   const consultas: Consulta[] = [];
   const prisma = {
     $queryRaw: jest.fn(async (query: { strings: string[]; values: unknown[] }) => {
@@ -22,6 +22,10 @@ function fixture(respuestas: { conteos?: unknown[]; finalizadosTotal?: unknown[]
       if (sql.includes('AS vencidos')) return respuestas.vencimientosConteo ?? [{ vencidos: 0n, por_vencer: 0n }];
       if (sql.includes("to_char(et.fecha_compromiso")) return respuestas.vencimientosLista ?? [];
       if (sql.includes('FROM clientes c') && sql.includes('regimen_principal')) return respuestas.nuevos ?? [];
+      if (sql.includes('AS etapas')) return respuestas.rechazoTotales ?? [{ etapas: 0n, bloqueos: 0n }];
+      if (sql.includes('AS motivo')) return respuestas.motivos ?? [];
+      if (sql.includes('COUNT(*) OVER ()')) return respuestas.trazabilidad ?? [];
+      if (sql.includes('AS promedio')) return respuestas.porAsesor ?? [];
       throw new Error(`consulta inesperada: ${sql}`);
     }),
   };
@@ -30,7 +34,8 @@ function fixture(respuestas: { conteos?: unknown[]; finalizadosTotal?: unknown[]
   return { service, prisma, consultas, con };
 }
 // Consultas que deben llevar el alcance del usuario (todas menos los catálogos de estatus y etapas).
-const CON_ALCANCE = ['GROUP BY ep.numero_paso, es.nombre', 'SELECT COUNT(*) AS total', "to_char(et.fecha_completada", 'AS vencidos', "to_char(et.fecha_compromiso", 'regimen_principal'];
+const CON_ALCANCE = ['GROUP BY ep.numero_paso, es.nombre', 'SELECT COUNT(*) AS total', "to_char(et.fecha_completada", 'AS vencidos', "to_char(et.fecha_compromiso", 'regimen_principal', 'AS etapas', 'AS motivo', 'OVER ()'];
+const SOLO_ADMIN = 'AS promedio';
 
 describe('ReportesService', () => {
   describe('acceso por rol', () => {
@@ -47,13 +52,15 @@ describe('ReportesService', () => {
       const { service, con, consultas } = fixture();
       const r = await service.generar(usuario('asesor'), { periodo: 'mensual' });
       expect(r.alcance).toBe('asesor');
-      expect(consultas).toHaveLength(8);
+      expect(consultas).toHaveLength(11); // 3 de catálogo y cartera, 2 de finalizados, 2 de vencimientos, 1 de nuevos, 2 de rechazo, 1 de trazabilidad
+      expect(con(SOLO_ADMIN)).toHaveLength(0);
       for (const f of CON_ALCANCE) {
         const [q] = con(f);
         expect(q.sql).toContain('c.asesor_id = ?::uuid');
         expect(q.values).toContain(ID);
       }
       expect(con('FROM estatus_tramite ORDER BY id')[0].sql).not.toContain('asesor_id');
+      expect('por_asesor' in r).toBe(false);
     });
     it('el administrador ve todos los clientes y se serializa como supervisor', async () => {
       const { service, con } = fixture();
@@ -65,6 +72,8 @@ describe('ReportesService', () => {
         expect(q.sql).toContain('AND TRUE');
         expect(q.values).not.toContain(ID);
       }
+      expect(con(SOLO_ADMIN)).toHaveLength(1);
+      expect(r.por_asesor).toEqual([]);
     });
   });
 
@@ -159,10 +168,15 @@ describe('ReportesService', () => {
   });
 
   describe('transformación de la respuesta', () => {
-    it('devuelve las secciones en orden y sin campos de otras entregas', async () => {
+    it('devuelve las secciones en orden (por_asesor al final, solo administrador)', async () => {
       const { service } = fixture();
       const r = await service.generar(usuario('administrador'), { periodo: 'mensual' });
-      expect(Object.keys(r)).toEqual(['periodo', 'desde', 'hasta', 'hoy', 'alcance', 'cartera', 'finalizados', 'vencimientos', 'clientes_nuevos']);
+      expect(Object.keys(r)).toEqual(['periodo', 'desde', 'hasta', 'hoy', 'alcance', 'cartera', 'finalizados', 'vencimientos', 'rechazo', 'clientes_nuevos', 'trazabilidad', 'por_asesor']);
+    });
+    it('para el asesor la clave por_asesor no existe', async () => {
+      const { service } = fixture();
+      const r = await service.generar(usuario('asesor'), { periodo: 'mensual' });
+      expect(Object.keys(r)).toEqual(['periodo', 'desde', 'hasta', 'hoy', 'alcance', 'cartera', 'finalizados', 'vencimientos', 'rechazo', 'clientes_nuevos', 'trazabilidad']);
     });
     it('cartera: una clave por estatus aunque valga 0, total por etapa y bigint convertido a número', async () => {
       const { service } = fixture({ conteos: [
@@ -203,6 +217,109 @@ describe('ReportesService', () => {
       expect(r.vencimientos).toEqual({ vencidos: 0, por_vencer: 0, lista: [] });
       expect(r.clientes_nuevos).toEqual({ total: 0, por_regimen: [] });
       expect(r.cartera.etapas.every((e) => e.total === 0)).toBe(true);
+    });
+  });
+
+  describe('SQL de rechazo, trazabilidad y por asesor', () => {
+    it('rechazo: periodo en días de Cancún, solo Bloqueado con motivo no vacío, 5 motivos ordenados', async () => {
+      const { service, con } = fixture();
+      await service.generar(usuario('administrador'), { periodo: 'semanal' });
+      const [totales] = con('AS etapas');
+      const [motivos] = con('AS motivo');
+      for (const q of [totales, motivos]) {
+        expect(q.sql).toContain('h.fecha_cambio >= (?::date)::timestamp AT TIME ZONE ?');
+        expect(q.sql).toContain('h.fecha_cambio < ((?::date + 1))::timestamp AT TIME ZONE ?');
+        expect(q.sql).toContain('ep.numero_paso <= ?');
+        expect(q.values).toEqual(expect.arrayContaining(['2026-11-09', '2026-11-15', 'America/Cancun', 4]));
+        expect(q.sql).toContain("en.nombre = 'Bloqueado' AND btrim(COALESCE(h.motivo_rechazo, '')) <> ''");
+      }
+      expect(totales.sql).toContain("COUNT(DISTINCT et.id) AS etapas, COUNT(*) FILTER (WHERE en.nombre = 'Bloqueado' AND btrim(COALESCE(h.motivo_rechazo, '')) <> '') AS bloqueos");
+      expect(motivos.sql).toContain('GROUP BY btrim(h.motivo_rechazo)');
+      expect(motivos.sql).toContain('ORDER BY COUNT(*) DESC, btrim(h.motivo_rechazo) ASC');
+      expect(motivos.sql).toContain('LIMIT ?');
+      expect(motivos.values).toContain(5);
+      expect(motivos.sql).not.toContain('pausado');
+    });
+    it('trazabilidad: una sola consulta con COUNT(*) OVER () antes de LIMIT 20, orden estable y LEFT JOIN de asesor', async () => {
+      const { service, con, consultas } = fixture();
+      await service.generar(usuario('administrador'), { periodo: 'semanal' });
+      expect(con('OVER ()')).toHaveLength(1);
+      const [q] = con('OVER ()');
+      expect(q.sql).toContain('LEFT JOIN usuarios u ON u.id = c.asesor_id');
+      expect(q.sql).toContain('LEFT JOIN estatus_tramite ea ON ea.id = h.estatus_anterior_id');
+      expect(q.sql).toContain('ORDER BY h.fecha_cambio DESC, h.id DESC');
+      expect(q.sql).toContain('LIMIT ?');
+      expect(q.values).toContain(20);
+      expect(q.sql).toContain("to_char(h.fecha_cambio AT TIME ZONE ?, 'YYYY-MM-DD') AS fecha");
+      expect(q.sql).toContain("concat_ws(' ', u.nombre, u.apellido_paterno)");
+      expect(q.values).toContain('Sin asesor');
+      expect(q.sql).not.toContain('||');
+      expect(consultas.filter((c) => c.sql.includes('etapas_tramite_historial'))).toHaveLength(3);
+    });
+    it('por_asesor: LEFT JOIN, FILTER sin No aplica y fuera de etapas > 4, "Sin asesor" al final, sin filtrar pausados', async () => {
+      const { service, con } = fixture();
+      await service.generar(usuario('administrador'), { periodo: 'mensual' });
+      const [q] = con(SOLO_ADMIN);
+      expect(q.sql).toContain("AVG(et.avance_porcentaje) FILTER (WHERE ep.id IS NOT NULL AND es.categoria <> 'no_aplica')::float8 AS promedio");
+      expect(q.sql).toContain('LEFT JOIN usuarios u ON u.id = c.asesor_id');
+      expect(q.sql).toContain('LEFT JOIN etapas_proceso ep ON ep.id = et.etapa_id AND ep.numero_paso <= ?');
+      expect(q.sql).toContain('COUNT(DISTINCT c.id) AS clientes');
+      expect(q.sql).toContain('ORDER BY (u.id IS NULL) ASC, u.nombre ASC, u.id ASC');
+      expect(q.sql).not.toContain('pausado');
+      expect(q.values).toContain(4);
+    });
+  });
+
+  describe('transformación de rechazo, trazabilidad y por asesor', () => {
+    const rechazo = (etapas: bigint, bloqueos: bigint, motivos: unknown[] = []) => ({ rechazoTotales: [{ etapas, bloqueos }], motivos });
+    it('rechazo: tasa = bloqueos / etapas redondeada a 4 y bigint convertido', async () => {
+      const { service } = fixture(rechazo(3n, 1n, [{ motivo: 'Falta CURP', total: 1n }]));
+      expect((await service.generar(usuario('asesor'), { periodo: 'mensual' })).rechazo).toEqual({
+        tasa: 0.3333, bloqueos: 1, etapas_con_cambios: 3, motivos: [{ motivo: 'Falta CURP', total: 1 }],
+      });
+    });
+    it.each([[3n, 2n, 0.6667], [7n, 1n, 0.1429], [1n, 1n, 1], [8n, 0n, 0], [100000n, 1n, 0]])('rechazo: %s etapas y %s bloqueos dan tasa %s', async (etapas, bloqueos, tasa) => {
+      const { service } = fixture(rechazo(etapas, bloqueos));
+      expect((await service.generar(usuario('asesor'), { periodo: 'mensual' })).rechazo.tasa).toBe(tasa);
+    });
+    it('rechazo: sin etapas con cambios la tasa es 0 (sin dividir entre cero)', async () => {
+      const { service } = fixture(rechazo(0n, 0n));
+      expect((await service.generar(usuario('asesor'), { periodo: 'mensual' })).rechazo).toEqual({ tasa: 0, bloqueos: 0, etapas_con_cambios: 0, motivos: [] });
+    });
+    it('trazabilidad: total sale de la primera fila (COUNT OVER), numero_paso numérico y estatus_anterior nulo se conserva', async () => {
+      const fila = { cliente: 'Rosa Pérez', numero_paso: 1n, etapa: 'Diag', estatus_anterior: null, estatus_nuevo: 'Bloqueado', fecha: '2026-11-14', asesor: 'Sin asesor', total: 57n };
+      const { service } = fixture({ trazabilidad: [fila, { ...fila, estatus_anterior: 'Por iniciar', numero_paso: 2n }] });
+      const { trazabilidad } = await service.generar(usuario('asesor'), { periodo: 'mensual' });
+      expect(trazabilidad.total).toBe(57);
+      expect(trazabilidad.lista).toEqual([
+        { cliente: 'Rosa Pérez', numero_paso: 1, etapa: 'Diag', estatus_anterior: null, estatus_nuevo: 'Bloqueado', fecha: '2026-11-14', asesor: 'Sin asesor' },
+        { cliente: 'Rosa Pérez', numero_paso: 2, etapa: 'Diag', estatus_anterior: 'Por iniciar', estatus_nuevo: 'Bloqueado', fecha: '2026-11-14', asesor: 'Sin asesor' },
+      ]);
+      expect(Object.keys(trazabilidad.lista[0])).not.toContain('total');
+    });
+    it('trazabilidad vacía: total 0 y lista vacía', async () => {
+      const { service } = fixture();
+      expect((await service.generar(usuario('asesor'), { periodo: 'mensual' })).trazabilidad).toEqual({ total: 0, lista: [] });
+    });
+    it('por_asesor: promedio redondeado a 1 decimal, nulo es 0 y conteos como número', async () => {
+      const { service } = fixture({ porAsesor: [
+        { asesor_id: ID, asesor: 'Ana Ruiz', clientes: 3n, promedio: 33.349999 },
+        { asesor_id: '22222222-2222-4222-8222-222222222222', asesor: 'Luis Paz', clientes: 1n, promedio: 66.25 },
+        { asesor_id: '33333333-3333-4333-8333-333333333333', asesor: 'Eva Sol', clientes: 2n, promedio: null },
+        { asesor_id: null, asesor: 'Sin asesor', clientes: 4n, promedio: '12.04' },
+      ] });
+      expect((await service.generar(usuario('administrador'), { periodo: 'mensual' })).por_asesor).toEqual([
+        { asesor_id: ID, asesor: 'Ana Ruiz', clientes: 3, avance_promedio: 33.3 },
+        { asesor_id: '22222222-2222-4222-8222-222222222222', asesor: 'Luis Paz', clientes: 1, avance_promedio: 66.3 },
+        { asesor_id: '33333333-3333-4333-8333-333333333333', asesor: 'Eva Sol', clientes: 2, avance_promedio: 0 },
+        { asesor_id: null, asesor: 'Sin asesor', clientes: 4, avance_promedio: 12 },
+      ]);
+    });
+    it('por_asesor: el asesor no lo recibe aunque la base devolviera filas', async () => {
+      const { service, con } = fixture({ porAsesor: [{ asesor_id: ID, asesor: 'Ana', clientes: 1n, promedio: 50 }] });
+      const r = await service.generar(usuario('asesor'), { periodo: 'mensual' });
+      expect(r.por_asesor).toBeUndefined();
+      expect(con(SOLO_ADMIN)).toHaveLength(0);
     });
   });
 });
