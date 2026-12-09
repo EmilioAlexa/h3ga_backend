@@ -1,0 +1,841 @@
+{
+  "info": {
+    "name": "H3GA — documento recibido y dashboard con estatus nulo (nueva de este repo)",
+    "description": "Sub-colección con peticiones nuevas de este repo: PATCH /clientes/:clienteId/documentos/:documentoId/recibido (permisos por rol, alcance, idempotencia) y el dashboard contando el estatus nulo como por_confirmar. No se deriva de la colección de Isaac (la ruta no existe allí). Generada por scripts/postman/clientes-documentos-recibido/generar-coleccion.mjs. El ThrottlerGuard global permite 5 solicitudes por minuto por IP: corre Newman con --delay-request 12500 y --working-dir scripts/postman/clientes-documentos-recibido.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "00 Acceso",
+      "item": [
+        {
+          "name": "POST /auth/login (Asesor 1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor1Correo}}\",\"contrasena\":\"{{asesor1Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenAsesor1', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Asesor 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{asesor2Correo}}\",\"contrasena\":\"{{asesor2Contrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenAsesor2', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Auxiliar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{auxiliarCorreo}}\",\"contrasena\":\"{{auxiliarContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenAuxiliar', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Supervisor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{supervisorCorreo}}\",\"contrasena\":\"{{supervisorContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenSupervisor', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login (Administrador financiero)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"correo_electronico\":\"{{financieroCorreo}}\",\"contrasena\":\"{{financieroContrasena}}\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200 o 201', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.test('trae access_token', () => pm.expect(cuerpo.access_token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('tokenFinanciero', cuerpo.access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 Preparación y dashboard con estatus nulo (B)",
+      "item": [
+        {
+          "name": "[preparar] POST documento por gestión documental (Asesor 1): queda sin estatus",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gestion/documental/clientes/{{clienteId}}/documentos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gestion",
+                "documental",
+                "clientes",
+                "{{clienteId}}",
+                "documentos"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "tipo_documento_id",
+                  "value": "1",
+                  "type": "text"
+                },
+                {
+                  "key": "archivo",
+                  "type": "file",
+                  "src": "archivos/documento-ficticio.pdf"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.collectionVariables.set('documentoNuloId', cuerpo.id);",
+                  "pm.test('sin estatus en la base (se lee por_confirmar)', () => pm.expect(pm.response.json().estatus ?? 'por_confirmar').to.eql('por_confirmar'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[preparar] POST documento de cliente (Asesor 1): nace por_confirmar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "tipo_documento_id",
+                  "value": "13",
+                  "type": "text"
+                },
+                {
+                  "key": "archivo",
+                  "type": "file",
+                  "src": "archivos/documento-ficticio.pdf"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "const cuerpo = pm.response.json();",
+                  "pm.collectionVariables.set('documentoPorConfirmarId', cuerpo.id);",
+                  "pm.test('nace por_confirmar', () => pm.expect(pm.response.json().estatus).to.eql('por_confirmar'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[B] GET documento sin estatus: se lee como por_confirmar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('estatus por_confirmar', () => pm.expect(pm.response.json().estatus).to.eql('por_confirmar'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[B] GET dashboard (Asesor 1): el nulo y el por_confirmar cuentan como por_confirmar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gestion/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gestion",
+                "dashboard"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const d = pm.response.json();",
+                  "pm.test('documentos_por_estatus si=0, por_confirmar=2', () => pm.expect(d.documentos_por_estatus).to.include({ si: 0, por_confirmar: 2 }));",
+                  "pm.test('resumen.documentos_por_confirmar = 2', () => pm.expect(d.resumen.documentos_por_confirmar).to.eql(2));",
+                  "pm.test('pendientes 2 y ninguno con estatus nulo', () => { pm.expect(d.total_documentos_pendientes).to.eql(2); d.documentos_pendientes.forEach((p) => pm.expect(p.estatus).to.be.oneOf(['por_confirmar', 'no'])); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Permisos y errores de marcar recibido (A)",
+      "item": [
+        {
+          "name": "[A] PATCH recibido sin token: 401",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 401', () => pm.expect(pm.response.code).to.be.oneOf([401]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] PATCH recibido (Administrador financiero): 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFinanciero}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] PATCH recibido (Supervisor/administrador): 403, solo lee",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenSupervisor}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 403', () => pm.expect(pm.response.code).to.be.oneOf([403]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] PATCH recibido (Asesor 2, cliente ajeno): 404",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] PATCH recibido con id de documento que no es UUID: 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/no-es-uuid/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "no-es-uuid",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] PATCH recibido de un documento inexistente: 404",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/00000000-0000-4000-8000-000000000000/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "00000000-0000-4000-8000-000000000000",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] GET documento: tras los rechazos sigue por_confirmar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('estatus por_confirmar', () => pm.expect(pm.response.json().estatus).to.eql('por_confirmar'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Marcar recibido (A)",
+      "item": [
+        {
+          "name": "[A] PATCH recibido (Asesor 1) sobre el documento sin estatus: 200 y si",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('estatus si', () => pm.expect(pm.response.json().estatus).to.eql('si'));",
+                  "pm.test('no trae archivo_path', () => pm.expect(pm.response.json()).to.not.have.property('archivo_path'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] PATCH recibido otra vez: idempotente, 200 y si",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('estatus si', () => pm.expect(pm.response.json().estatus).to.eql('si'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] PATCH recibido (Auxiliar autorizado) sobre el por_confirmar: 200 y si",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAuxiliar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoPorConfirmarId}}/recibido",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoPorConfirmarId}}",
+                "recibido"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('estatus si', () => pm.expect(pm.response.json().estatus).to.eql('si'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A] GET documento: queda si",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes/{{clienteId}}/documentos/{{documentoNuloId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "clientes",
+                "{{clienteId}}",
+                "documentos",
+                "{{documentoNuloId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('estatus si', () => pm.expect(pm.response.json().estatus).to.eql('si'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[A][B] GET dashboard (Asesor 1): los dos pasan de por_confirmar a si",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAsesor1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/gestion/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "gestion",
+                "dashboard"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('estado 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "const d = pm.response.json();",
+                  "pm.test('documentos_por_estatus si=2, por_confirmar=0', () => pm.expect(d.documentos_por_estatus).to.include({ si: 2, por_confirmar: 0 }));",
+                  "pm.test('resumen.documentos_por_confirmar = 0', () => pm.expect(d.resumen.documentos_por_confirmar).to.eql(0));",
+                  "pm.test('pendientes 0 y ninguno con estatus nulo', () => { pm.expect(d.total_documentos_pendientes).to.eql(0); d.documentos_pendientes.forEach((p) => pm.expect(p.estatus).to.be.oneOf(['por_confirmar', 'no'])); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

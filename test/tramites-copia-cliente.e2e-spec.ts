@@ -21,9 +21,10 @@ describe('Trámites: copia de las correcciones F2 al cliente al finalizar la eta
   let finalizado: number;
   let enProceso: number;
   const sufijo = randomUUID().slice(0, 6);
-  // CURP con formato válido y única por corrida (dos letras al azar) y por cliente (la letra n): hay un índice único de CURP.
-  const azar = Array.from({ length: 2 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
-  const curpN = (inicial: string, n: number) => `${inicial}${azar}${String.fromCharCode(65 + n)}010101HQRZ${azar}01`;
+  // CURP con formato válido y única por corrida (tres letras al azar) y por cliente (la letra n): hay un índice único de CURP en una
+  // base que pueden compartir otras corridas.
+  const azar = Array.from({ length: 3 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+  const curpN = (inicial: string, n: number) => `${azar}${String.fromCharCode(65 + n)}010101HQ${inicial}${azar}01`;
   let contador = 0;
   const originales = new Map<string, Record<string, unknown>>();
   const ruta = (c: string, e: string) => `/clientes/${c}/etapas/${e}`;
@@ -44,8 +45,6 @@ describe('Trámites: copia de las correcciones F2 al cliente al finalizar la eta
   }, 90_000);
   afterAll(async () => {
     if (b) {
-      await b.prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS d2_falla_${sufijo} ON clientes`);
-      await b.prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS d2_falla_${sufijo}()`);
       await b.limpiar();
     }
   }, 180_000);
@@ -158,16 +157,30 @@ describe('Trámites: copia de las correcciones F2 al cliente al finalizar la eta
   });
 
   it('un fallo al copiar revierte TODO: la etapa sigue en su estatus, sin historial, sin fecha y el cliente intacto', async () => {
-    // Un disparador de prueba hace fallar el UPDATE de clientes solo para el nombre marcado: la copia falla a mitad de camino.
-    await b.prisma.$executeRawUnsafe(
-      `CREATE FUNCTION d2_falla_${sufijo}() RETURNS trigger AS $$ BEGIN IF NEW.nombre = 'FALLA-${sufijo}' THEN RAISE EXCEPTION 'falla simulada'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
-    );
-    await b.prisma.$executeRawUnsafe(`CREATE TRIGGER d2_falla_${sufijo} BEFORE UPDATE ON clientes FOR EACH ROW EXECUTE FUNCTION d2_falla_${sufijo}()`);
+    // Sin DDL en la base compartida: solo en este proceso, la transacción real del cambio de estatus recibe un cliente de Prisma cuyo
+    // UPDATE de clientes falla. Lo demás (etapa, historial, bloqueos) corre de verdad y se revierte con ROLLBACK de PostgreSQL.
+    const original = b.prisma.$transaction.bind(b.prisma) as (fn: (tx: any) => Promise<unknown>, ...resto: unknown[]) => Promise<unknown>;
+    const espia = jest.spyOn(b.prisma, '$transaction').mockImplementation(((fn: (tx: any) => Promise<unknown>, ...resto: unknown[]) =>
+      original(
+        (tx) =>
+          fn(
+            new Proxy(tx, {
+              get: (destino, propiedad) =>
+                propiedad === 'clientes' ? { ...destino.clientes, update: () => Promise.reject(new Error('falla simulada')) } : destino[propiedad],
+            }),
+          ),
+        ...resto,
+      )) as never);
     const c = await cliente('rollback');
     await b.corregir(c, T.sexo, { dato_correcto: 'mujer' });
     await b.corregir(c, T.nombre, { dato_correcto: `FALLA-${sufijo}` });
     const e = await b.etapa(c, 2, 'En proceso asesor', 50);
-    const r = await finalizar(c, e);
+    let r;
+    try {
+      r = await finalizar(c, e);
+    } finally {
+      espia.mockRestore();
+    }
     expect(r.status).toBe(500);
     expect(await fila(c)).toMatchObject(intacto(c));
     expect(await b.prisma.etapas_tramite.findUniqueOrThrow({ where: { id: e } })).toMatchObject({ estatus_id: enProceso, avance_porcentaje: 50, fecha_completada: null });

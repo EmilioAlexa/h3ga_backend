@@ -98,6 +98,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
     contracts = [];
 
     transaction = {
+      $executeRaw: jest.fn(async () => 1),
       $queryRaw: jest.fn(async (query: { strings: string[]; values: string[] }) => {
         const sql = query.strings.join('');
         if (sql.includes('FOR UPDATE')) return query.values[0] === ids.customer
@@ -118,7 +119,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       },
       estados_contratos: {
         findUnique: jest.fn(async ({ where }: any) =>
-          where.id === 1 ? { id: 1 } : null,
+          where.id === 1 ? { id: 1, nombre: 'Activo' } : null,
         ),
       },
       usuarios: {
@@ -141,6 +142,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
     };
 
     prisma = {
+      $queryRaw: jest.fn(async (query:any) => (Array.isArray(query)?query.join(''):query.strings.join('')).includes('AS ready') ? [{ready:true}] : []),
       usuarios: {
         findUnique: jest.fn(
           async ({ where }: any) => users.get(where.id) ?? null,
@@ -229,7 +231,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
     contracts = [
       buildContract(
         {
-          cliente_id: ids.customer,
+          monto_total_pactado: '1000.00', cliente_id: ids.customer,
           servicio_id: 1,
           asesor_id: ids.advisor,
           folio: 'TEST-OWN',
@@ -242,7 +244,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       ),
       buildContract(
         {
-          cliente_id: ids.customer,
+          monto_total_pactado: '1000.00', cliente_id: ids.customer,
           servicio_id: 1,
           asesor_id: ids.otherAdvisor,
           folio: 'TEST-OTHER',
@@ -258,6 +260,63 @@ describe('ContratosController (JWT and contract ownership)', () => {
   });
 
   afterAll(async () => app.close());
+
+  it.each(['Activo', 'Finalizado', 'Cancelado', 'Borrador', 'Pendiente de aprobación'])(
+    'validates new state %s by catalog name for all three authorized roles',
+    async (name) => {
+      const allowed = ['Activo', 'Finalizado', 'Cancelado'].includes(name);
+      // Arbitrary identity deliberately unrelated to PostgreSQL Test IDs.
+      const stateId = 901;
+      for (const userId of [ids.admin, ids.financial, ids.advisor]) {
+        transaction.estados_contratos.findUnique.mockResolvedValueOnce({ id: stateId, nombre: name });
+        const token = await tokenFor(userId);
+        const before = transaction.contratos.create.mock.calls.length;
+        const response = await request(app.getHttpServer())
+          .post('/api/finanzas/contratos')
+          .set('Authorization', `Bearer ${token}`)
+          .send({
+            cliente_id: ids.customer,
+            servicio_id: 1,
+            fecha_contrato: '2026-11-09',
+            estado_contrato_id: stateId,
+            ...(userId === ids.advisor ? {} : { asesor_id: ids.advisor }),
+          })
+          .expect(allowed ? 201 : 400);
+        expect(transaction.estados_contratos.findUnique).toHaveBeenLastCalledWith({
+          where: { id: stateId }, select: { id: true, nombre: true },
+        });
+        expect(transaction.contratos.create.mock.calls.length).toBe(before + (allowed ? 1 : 0));
+        if (allowed) {
+          expect(transaction.contratos.create.mock.calls.at(-1)[0].data.estado_contrato_id).toBe(stateId);
+        } else {
+          expect(response.body.message).toContain('solo admiten Activo, Finalizado o Cancelado');
+        }
+      }
+    },
+  );
+
+  it.each([ids.admin, ids.financial, ids.advisor])(
+    'keeps historical draft and pending states unchanged within authorized reads for %s',
+    async (userId) => {
+      (contracts[0] as any).estados_contratos = { id: 106, nombre: 'Borrador', orden: 1 };
+      (contracts[0] as any).estado_contrato_id = 106;
+      (contracts[1] as any).estados_contratos = { id: 107, nombre: 'Pendiente de aprobación', orden: 2 };
+      (contracts[1] as any).estado_contrato_id = 107;
+      const token = await tokenFor(userId);
+      const response = await request(app.getHttpServer())
+        .get('/api/finanzas/contratos')
+        .set('Authorization', `Bearer ${token}`).expect(200);
+      const states = response.body.data.map((c: any) => c.estados_contratos.nombre);
+      expect(states).toContain('Borrador');
+      expect(states.includes('Pendiente de aprobación')).toBe(userId !== ids.advisor);
+      const detail = await request(app.getHttpServer())
+        .get(`/api/finanzas/contratos/${ids.contract}`)
+        .set('Authorization', `Bearer ${token}`).expect(200);
+      expect(detail.body.estados_contratos.nombre).toBe('Borrador');
+      expect(transaction.contratos.create).not.toHaveBeenCalled();
+      expect(prisma.contratos.updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it('requires JWT and rejects roles outside the contract policy', async () => {
     await request(app.getHttpServer())
@@ -299,6 +358,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       .expect(201);
 
     expect(response.body.asesor_id).toBe(ids.advisor);
+    expect(response.body.monto_total_pactado).toBeNull();
     expect(transaction.contratos.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ asesor_id: ids.advisor }),
@@ -310,7 +370,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
   it('rechaza un folio enviado por el cliente y lo genera sin ese campo', async () => {
     const token = await tokenFor(ids.advisor);
     const body = {
-      cliente_id: ids.customer,
+      monto_total_pactado: '1000.00', cliente_id: ids.customer,
       servicio_id: 1,
       fecha_contrato: '2026-11-09',
       estado_contrato_id: 1,
@@ -331,7 +391,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
   it('rechaza contratos de cliente pausado y permite crearlos tras reactivar', async () => {
     const token = await tokenFor(ids.advisor);
     const body = {
-      cliente_id: ids.customer,
+      monto_total_pactado: '1000.00', cliente_id: ids.customer,
       servicio_id: 1,
       fecha_contrato: '2026-11-09',
       estado_contrato_id: 1,
@@ -356,7 +416,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
   it('rejects advisor_id from an advisor and rejects unknown properties', async () => {
     const token = await tokenFor(ids.advisor);
     const body = {
-      cliente_id: ids.customer,
+      monto_total_pactado: '1000.00', cliente_id: ids.customer,
       servicio_id: 1,
       asesor_id: ids.otherAdvisor,
       fecha_contrato: '2026-11-09',
@@ -388,7 +448,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
         .post('/api/finanzas/contratos')
         .set('Authorization', `Bearer ${token}`)
         .send({
-          cliente_id: ids.customer,
+          monto_total_pactado: '1000.00', cliente_id: ids.customer,
           servicio_id: 1,
           asesor_id: ids.otherAdvisor,
           fecha_contrato: '2026-11-09',
@@ -415,7 +475,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
           .post('/api/finanzas/contratos')
           .set('Authorization', `Bearer ${token}`)
           .send({
-            cliente_id: ids.customer,
+            monto_total_pactado: '1000.00', cliente_id: ids.customer,
             servicio_id: 1,
             asesor_id: advisorId,
             fecha_contrato: '2026-11-09',
@@ -432,7 +492,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       .post('/api/finanzas/contratos')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        cliente_id: ids.customer,
+        monto_total_pactado: '1000.00', cliente_id: ids.customer,
         servicio_id: 1,
         fecha_contrato: '2026-11-09',
         estado_contrato_id: 1,
@@ -443,7 +503,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
   it('returns controlled errors for invalid customer, service, and state references', async () => {
     const token = await tokenFor(ids.advisor);
     const body = {
-      cliente_id: ids.customer,
+      monto_total_pactado: '1000.00', cliente_id: ids.customer,
       servicio_id: 1,
       fecha_contrato: '2026-11-09',
       estado_contrato_id: 1,
