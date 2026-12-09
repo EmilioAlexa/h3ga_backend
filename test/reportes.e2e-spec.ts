@@ -1,5 +1,7 @@
 import { Reloj } from '../src/common/fechas';
+import request from 'supertest';
 import { BaseF1, iniciarBaseF1 } from './f1-base';
+import { textoDePdf } from './texto-de-pdf';
 
 // Reporte operativo (cartera, finalizados, vencimientos, rechazo, clientes nuevos, trazabilidad y por asesor) con la aplicación real y PostgreSQL de pruebas,
 // con la hora fijada por el Reloj compartido (hoy = domingo 2026-11-15 en Cancún) y llamado por las dos rutas: la propia
@@ -8,6 +10,12 @@ import { BaseF1, iniciarBaseF1 } from './f1-base';
 jest.setTimeout(240_000);
 
 const HOY = '2026-11-15';
+const binario = (res: request.Response, cb: (err: Error | null, cuerpo: Buffer) => void) => {
+  const partes: Buffer[] = [];
+  res.on('data', (p: Buffer) => partes.push(p));
+  res.on('end', () => cb(null, Buffer.concat(partes)));
+};
+const normalizado = (texto: string) => texto.replace(/\s+/g, ' ');
 const fecha = (f: string) => new Date(`${f}T00:00:00Z`);
 
 interface Reporte {
@@ -545,6 +553,72 @@ describe.each(['/gestion/reportes', '/ruta/reportes'])('Reportes %s (aplicación
           espia.mockRestore();
         }
       });
+    });
+  });
+
+  // El PDF (/pdf en las dos rutas) imprime lo que devuelve el JSON del mismo usuario, con los mismos roles y la misma validación.
+  describe('PDF', () => {
+    const pdf = (consulta: string, token?: string) => {
+      const r = request(base.app.getHttpServer()).get(`/api${RUTA}/pdf${consulta}`).buffer(true).parse(binario);
+      return token ? r.set('Authorization', `Bearer ${token}`) : r;
+    };
+    it('sin token: 401; auxiliar administrativo y administrador financiero: 403', async () => {
+      expect((await pdf('?periodo=mensual')).status).toBe(401);
+      expect((await pdf('?periodo=mensual', tAux)).status).toBe(403);
+      expect((await pdf('?periodo=mensual', tFin)).status).toBe(403);
+    });
+    it.each([
+      ['sin periodo', ''],
+      ['periodo inválido', '?periodo=anual'],
+      ['formato de fecha inválido', '?periodo=mensual&fecha=15/11/2026'],
+      ['fecha inexistente', '?periodo=mensual&fecha=2026-02-30'],
+      ['parámetro desconocido', '?periodo=mensual&foo=1'],
+    ])('400: %s', async (_caso, consulta) => {
+      expect((await pdf(consulta, tA)).status).toBe(400);
+    });
+    it('asesor: PDF con el nombre de archivo, solo sus clientes, las cifras del JSON y sin avance por asesor', async () => {
+      const res = await pdf('?periodo=mensual&fecha=2026-11-12', tA);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('application/pdf');
+      expect(res.headers['content-disposition']).toBe('attachment; filename="Reporte-operativo-mensual-2026-11-01.pdf"');
+      const bytes = res.body as Buffer;
+      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(res.headers['content-length']).toBe(String(bytes.length));
+      const texto = normalizado(await textoDePdf(bytes));
+      const datos = await reporte(tA, '?periodo=mensual&fecha=2026-11-12');
+      expect(texto).toContain('Asesor: solo sus clientes');
+      expect(texto).toContain('01/11/2026 al 30/11/2026');
+      expect(texto).toContain('15/11/2026'); // generado el (Reloj fijo)
+      expect(texto).toContain(`Trámites finalizados ${datos.finalizados.total}`);
+      expect(texto).toContain(`Vencidos ${datos.vencimientos.vencidos}`);
+      expect(texto).toContain(`Por vencer ${datos.vencimientos.por_vencer}`);
+      expect(texto).toContain(`Clientes nuevos ${datos.clientes_nuevos.total}`);
+      expect(texto).toContain(`Trazabilidad de etapas (${datos.trazabilidad.total})`);
+      for (const f of datos.finalizados.lista) expect(texto).toContain(nombreDe(f.cliente.split('-').pop()!));
+      expect(texto).toContain(nombreDe('f1'));
+      expect(texto).toContain(nombreDe('v1'));
+      for (const { sufijo } of idsB) expect(texto).not.toContain(nombreDe(sufijo));
+      expect(texto).not.toContain('Avance promedio por asesor');
+      expect(texto).not.toMatch(/undefined|null|NaN/);
+    });
+    it('administrador: PDF de supervisor con el avance por asesor; ve lo que el JSON le devuelve', async () => {
+      const res = await pdf('?periodo=trimestral', tAdmin);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-disposition']).toBe('attachment; filename="Reporte-operativo-trimestral-2026-10-01.pdf"');
+      const texto = normalizado(await textoDePdf(res.body as Buffer));
+      const datos = await reporte(tAdmin, '?periodo=trimestral');
+      expect(texto).toContain('Supervisor: todos los clientes');
+      expect(texto).toContain('Avance promedio por asesor');
+      expect(texto).toContain(`Trazabilidad de etapas (${datos.trazabilidad.total})`);
+      expect(texto).toContain('01/10/2026 al 31/12/2026');
+    });
+    it('sin fecha usa la semana de hoy (Reloj fijo): del 09 al 15 de noviembre', async () => {
+      const res = await pdf('?periodo=semanal', tA);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-disposition']).toBe('attachment; filename="Reporte-operativo-semanal-2026-11-09.pdf"');
+      const texto = normalizado(await textoDePdf(res.body as Buffer));
+      expect(texto).toContain('09/11/2026 al 15/11/2026');
+      expect(texto).toContain(nombreDe('f2'));
     });
   });
 });
