@@ -1,9 +1,15 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 export class CreateEnvioDto {
+  // Opcional: si se envía, el cliente se obtiene de la tarea y no del DTO.
+  @IsOptional()
   @IsUUID()
-  tarea_id!: string;
+  tarea_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  cliente_id?: string;
 
   @IsString()
   @MaxLength(250)

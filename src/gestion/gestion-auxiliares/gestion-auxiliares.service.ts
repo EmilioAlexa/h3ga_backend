@@ -4,8 +4,17 @@ import { CreateAsignacionDto } from './dto/create-asignacion.dto';
 import { CreateTareaDto } from './dto/create-tarea.dto';
 import { QueryAsignacionesDto } from './dto/query-asignaciones.dto';
 import { QueryTareasDto } from './dto/query-tareas.dto';
+import { filtrosIngreso } from '../../clientes/dto/filtros-ingreso.dto';
+import { Prisma } from '../../generated/prisma/client';
 
 export type CurrentUser = { id: string; roles: { nombre: string } };
+
+const clienteAsignacionSelect = {
+  id: true, nombre: true, apellido_paterno: true, apellido_materno: true,
+  asesor_id: true, fecha_ingreso: true, afore_id: true,
+  afore: { select: { id: true, nombre: true } },
+  usuarios: { select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true } },
+} satisfies Prisma.clientesSelect;
 
 @Injectable()
 export class GestionAuxiliaresService {
@@ -39,19 +48,19 @@ export class GestionAuxiliaresService {
   }
 
   async findAsignaciones(query: QueryAsignacionesDto, user: CurrentUser) {
-    if (user.roles.nombre === 'asesor') {
-      return this.prisma.cliente_auxiliares.findMany({
-        where: { activo: query.activo, auxiliar_id: query.auxiliar_id, clientes: { asesor_id: user.id, ...(query.cliente_id ? { id: query.cliente_id } : {}) } },
-        include: { clientes: { select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true } }, usuario_auxiliar: { select: { id: true, nombre: true, apellido_paterno: true, correo_electronico: true } } },
-      });
-    }
-    if (user.roles.nombre === 'auxiliar administrativo') {
-      return this.prisma.cliente_auxiliares.findMany({
-        where: { auxiliar_id: user.id, activo: true, ...(query.cliente_id ? { cliente_id: query.cliente_id } : {}) },
-        include: { clientes: { select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true, asesor_id: true } }, usuario_auxiliar: { select: { id: true, nombre: true, apellido_paterno: true, correo_electronico: true } } },
-      });
-    }
-    throw new ForbiddenException('No tienes acceso a asignaciones de auxiliares');
+    const filtros = filtrosIngreso(query);
+    const where: Prisma.cliente_auxiliaresWhereInput = user.roles.nombre === 'asesor'
+      ? { activo: query.activo, auxiliar_id: query.auxiliar_id, clientes: { ...filtros, asesor_id: user.id, ...(query.cliente_id ? { id: query.cliente_id } : {}) } }
+      : user.roles.nombre === 'auxiliar administrativo'
+        ? { auxiliar_id: user.id, activo: true, ...(query.cliente_id ? { cliente_id: query.cliente_id } : {}), clientes: filtros }
+        : (() => { throw new ForbiddenException('No tienes acceso a asignaciones de auxiliares'); })();
+    const asignaciones = await this.prisma.cliente_auxiliares.findMany({
+      where,
+      include: { clientes: { select: clienteAsignacionSelect }, usuario_auxiliar: { select: { id: true, nombre: true, apellido_paterno: true, correo_electronico: true } } },
+    });
+    return asignaciones.map(({ clientes: { usuarios, ...cliente }, ...asignacion }) => ({
+      ...asignacion, clientes: { ...cliente, asesor: usuarios },
+    }));
   }
 
   async updateAsignacion(id: string, activo: boolean, user: CurrentUser) {

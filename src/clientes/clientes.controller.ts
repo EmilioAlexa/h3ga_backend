@@ -81,6 +81,9 @@ export class ClientesController {
     type: String,
     description: 'Busca por nombre, apellidos o correo.',
   })
+  @ApiQuery({ name: 'afore_id', required: false, type: Number, description: 'ID de AFORE (1 a 32767).' })
+  @ApiQuery({ name: 'fecha_desde', required: false, type: String, example: '2026-01-01', description: 'Fecha de ingreso inicial inclusiva, YYYY-MM-DD.' })
+  @ApiQuery({ name: 'fecha_hasta', required: false, type: String, example: '2026-12-31', description: 'Fecha de ingreso final inclusiva, YYYY-MM-DD; no anterior a fecha_desde.' })
   @ApiOkResponse({
     description:
       'Directorio autorizado con CURP, nombre del asesor y servicios de todos los contratos.',

@@ -10,6 +10,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { CreateClienteDto } from './dto/create-cliente.dto';
 import { QueryClientesDto } from './dto/query-clientes.dto';
+import { filtrosIngreso } from './dto/filtros-ingreso.dto';
 import { UpdateClienteDto } from './dto/update-cliente.dto';
 import { esCurpDuplicada, MENSAJE_CURP_DUPLICADA } from './curp-duplicada';
 import { fechaIngresoActualPrisma, fechaPrisma } from './dto/cliente-validaciones';
@@ -530,7 +531,7 @@ export class ClientesService {
     query: QueryClientesDto,
     currentUser: AuthenticatedUser,
   ): Prisma.clientesWhereInput {
-    const where: Prisma.clientesWhereInput = {};
+    const where: Prisma.clientesWhereInput = filtrosIngreso(query);
 
     if (currentUser.roles.nombre === 'asesor') {
       where.asesor_id = currentUser.id;

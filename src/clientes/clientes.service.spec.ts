@@ -1,11 +1,26 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ClientesService } from './clientes.service';
 import { Prisma } from '../generated/prisma/client';
+import { QueryClientesDto } from './dto/query-clientes.dto';
 
 const titular = '91ef1a6e-2496-44d2-a52f-1d5f096c4087';
 const referidor = '2b632629-a062-4c42-a309-c725c45df6d3';
 const advisor = { id: '20c3217f-af16-4b74-89c1-3beed3581427', roles: { nombre: 'asesor' } };
 const admin = { id: '0f541db8-55a0-4d29-a9a8-d04c654b4520', roles: { nombre: 'administrador financiero' } };
+
+describe('Filtros del listado', () => {
+  it('combina alcance, búsqueda y filtros en la consulta y el conteo antes de paginar', async () => {
+    const findMany = jest.fn().mockResolvedValue([{ id: titular }]);
+    const count = jest.fn().mockResolvedValue(21);
+    const service = new ClientesService({ clientes: { findMany, count } } as any);
+    const query = Object.assign(new QueryClientesDto(), { page: 2, limit: 10, q: 'Ana', afore_id: 3, fecha_desde: '2026-01-01', fecha_hasta: '2026-01-31' });
+    const result = await service.findAll(query, advisor);
+    const args = findMany.mock.calls[0][0];
+    expect(args).toMatchObject({ skip: 10, take: 10, where: { asesor_id: advisor.id, afore_id: 3, fecha_ingreso: { gte: new Date('2026-01-01T00:00:00Z'), lte: new Date('2026-01-31T00:00:00Z') }, OR: expect.arrayContaining([{ nombre: { contains: 'Ana', mode: 'insensitive' } }]) } });
+    expect(count).toHaveBeenCalledWith({ where: args.where });
+    expect(result.pagination).toEqual({ page: 2, limit: 10, total: 21, totalPages: 3 });
+  });
+});
 
 describe('ClientesService referral policy', () => {
   let prisma: Record<string, any>;
