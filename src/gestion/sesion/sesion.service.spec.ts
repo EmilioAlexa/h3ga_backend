@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { LimiteLoginRutaGuard, LimiteLoginRutaInterceptor } from './limite-login-ruta';
 import { LoginRutaDto } from './dto/login-ruta.dto';
 import { rolDeRuta, ROLES_RUTA } from './roles-ruta';
 import { SesionController } from './sesion.controller';
@@ -154,10 +155,12 @@ describe('LoginRutaDto', () => {
 });
 
 describe('SesionController', () => {
-  it('el login tiene su propio límite de 5 por minuto, fijado en la ruta', () => {
+  it('el login queda fuera del conteo global y lleva su propio guard e interceptor (5 fallos por minuto)', () => {
     const login = SesionController.prototype.login;
-    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', login)).toBe(5);
-    expect(Reflect.getMetadata('THROTTLER:TTLdefault', login)).toBe(60_000);
+    expect(Reflect.getMetadata('THROTTLER:SKIPdefault', login)).toBe(true);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', login)).toBeUndefined();
+    expect(Reflect.getMetadata('__guards__', login)).toEqual([LimiteLoginRutaGuard]);
+    expect(Reflect.getMetadata('__interceptors__', login)).toEqual([LimiteLoginRutaInterceptor]);
   });
 
   it('responde 200 (como el login de Isaac) y es público (sin JwtAuthGuard ni roles)', () => {

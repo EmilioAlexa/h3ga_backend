@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { AlmacenLimiteLoginRuta, LimiteLoginRutaGuard, LimiteLoginRutaInterceptor } from '../src/gestion/sesion/limite-login-ruta';
 import { SesionController } from '../src/gestion/sesion/sesion.controller';
 import { SesionService } from '../src/gestion/sesion/sesion.service';
 
@@ -15,7 +16,7 @@ class OtraRutaController {
   }
 }
 
-// Límite propio del login de Ruta: 5 por minuto por IP. Aquí NO se reemplaza el almacenamiento del limitador, para que
+// Límite propio del login de Ruta: 5 intentos fallidos (401) por minuto por IP. Aquí NO se reemplaza el almacenamiento del limitador, para que
 // el límite se ejerza de verdad (una aplicación nueva por prueba tiene su propio contador en memoria).
 jest.setTimeout(60_000);
 
@@ -42,10 +43,10 @@ describe('Límite del login de Ruta (5 por minuto) con el limitador real', () =>
     expect(estados).toEqual([401, 401, 401, 401, 401, 429]);
   });
 
-  it('un cuerpo inválido (400) también cuenta para el límite', async () => {
+  it('un cuerpo inválido (400) no cuenta para el límite: solo cuentan los intentos que terminan en 401', async () => {
     const estados: number[] = [];
-    for (let i = 0; i < 6; i++) estados.push((await request(app.getHttpServer()).post('/api/ruta/auth/login').send({})).status);
-    expect(estados).toEqual([400, 400, 400, 400, 400, 429]);
+    for (let i = 0; i < 8; i++) estados.push((await request(app.getHttpServer()).post('/api/ruta/auth/login').send({})).status);
+    expect(estados).toEqual([400, 400, 400, 400, 400, 400, 400, 400]);
   });
 
   it('el contador es propio de esta ruta: tras agotarlo, POST /api/auth/login (el de Emilio) conserva el suyo', async () => {
@@ -62,6 +63,9 @@ describe('Límite del login de Ruta (5 por minuto) con el limitador real', () =>
       providers: [
         { provide: SesionService, useValue: { iniciarSesion: () => Promise.reject(new UnauthorizedException('Correo o contraseña incorrectos.')) } },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
+        { provide: AlmacenLimiteLoginRuta, useFactory: () => new AlmacenLimiteLoginRuta() },
+        LimiteLoginRutaGuard,
+        LimiteLoginRutaInterceptor,
       ],
     }).compile();
     const minima = modulo.createNestApplication();
