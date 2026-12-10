@@ -9,8 +9,9 @@ import {
   MinLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { FiltrosIngresoDto } from './filtros-ingreso.dto';
 
-export class QueryClientesDto {
+export class QueryClientesDto extends FiltrosIngresoDto {
   @ApiPropertyOptional({
     type: Number,
     description: 'Número de página, desde 1.',

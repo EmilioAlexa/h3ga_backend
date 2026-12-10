@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiForbiddenResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { CurrentUser as CurrentUserDecorator } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { Roles } from '../../roles/decorators/roles.decorator';
@@ -30,6 +30,15 @@ export class GestionAuxiliaresController {
 
   @Get('asignaciones')
   @Roles('asesor', 'auxiliar administrativo')
+  @ApiOperation({ summary: 'Listar asignaciones autorizadas', description: 'Devuelve un arreglo. Los filtros AFORE y fechas corresponden al cliente y no modifican el alcance por rol.' })
+  @ApiOkResponse({ description: 'Arreglo de asignaciones con cliente, asesor actual y auxiliar.', schema: { type: 'array', items: { type: 'object', properties: {
+    id: { type: 'string', format: 'uuid' }, cliente_id: { type: 'string', format: 'uuid' }, auxiliar_id: { type: 'string', format: 'uuid' }, autorizado_por: { type: 'string', format: 'uuid' }, fecha_autorizacion: { type: 'string', format: 'date-time' }, activo: { type: 'boolean' },
+    clientes: { type: 'object', properties: { id: { type: 'string', format: 'uuid' }, nombre: { type: 'string' }, apellido_paterno: { type: 'string' }, apellido_materno: { type: 'string', nullable: true }, asesor_id: { type: 'string', format: 'uuid', nullable: true }, fecha_ingreso: { type: 'string', format: 'date-time', nullable: true, description: 'Fecha civil a medianoche UTC.' }, afore_id: { type: 'integer', nullable: true }, afore: { type: 'object', nullable: true, properties: { id: { type: 'integer' }, nombre: { type: 'string' } } }, asesor: { type: 'object', nullable: true, description: 'Asesor actualmente asociado al cliente; puede diferir de autorizado_por.', properties: { id: { type: 'string', format: 'uuid' }, nombre: { type: 'string' }, apellido_paterno: { type: 'string' }, apellido_materno: { type: 'string', nullable: true } } } } },
+    usuario_auxiliar: { type: 'object', properties: { id: { type: 'string', format: 'uuid' }, nombre: { type: 'string' }, apellido_paterno: { type: 'string' }, correo_electronico: { type: 'string', nullable: true } } },
+  } } } })
+  @ApiBadRequestResponse({ description: 'UUID, AFORE o fechas inválidos, o rango invertido.' })
+  @ApiUnauthorizedResponse({ description: 'JWT ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Rol sin acceso a asignaciones.' })
   findAsignaciones(@Query() query: QueryAsignacionesDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.findAsignaciones(query, user); }
 
   @Patch('asignaciones/:id')
