@@ -10,6 +10,9 @@ export default defineConfig({
 
   datasource: {
     url: env('DATABASE_URL'),
-    shadowDatabaseUrl: env('SHADOW_DATABASE_URL'),
+    // Opcional: solo la usan `migrate dev` y `migrate diff`. `generate` y `migrate deploy` no la necesitan.
+    ...(process.env.SHADOW_DATABASE_URL
+      ? { shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL }
+      : {}),
   },
 });
