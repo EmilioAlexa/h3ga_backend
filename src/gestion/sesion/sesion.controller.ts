@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, UseGuards, UseInterceptors } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiForbiddenResponse,
@@ -8,7 +8,8 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { SkipThrottle } from '@nestjs/throttler';
+import { LimiteLoginRutaGuard, LimiteLoginRutaInterceptor } from './limite-login-ruta';
 import { LoginRutaDto, SesionRutaRespuesta } from './dto/login-ruta.dto';
 import { SesionService } from './sesion.service';
 
@@ -18,11 +19,14 @@ import { SesionService } from './sesion.service';
 export class SesionController {
   constructor(private readonly service: SesionService) {}
 
-  // Límite propio de login: 5 por minuto por IP, fijado aquí y no en el limitador general, para que siga igual de estricto
-  // aunque la política general cambie.
+  // Límite propio de login: 5 intentos FALLIDOS (401) por minuto por IP; los logins correctos no cuentan ni reinician el
+  // contador. Va aparte del limitador general (por eso @SkipThrottle) para que siga igual de estricto aunque la política
+  // general cambie. Ver limite-login-ruta.ts.
   @Post('login')
   @HttpCode(200)
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @SkipThrottle()
+  @UseGuards(LimiteLoginRutaGuard)
+  @UseInterceptors(LimiteLoginRutaInterceptor)
   @ApiOperation({
     summary: 'Iniciar sesión (contrato de Ruta)',
     description:
@@ -32,7 +36,7 @@ export class SesionController {
   @ApiBadRequestResponse({ description: 'Falta el correo o la contraseña, o no cumplen las validaciones.' })
   @ApiUnauthorizedResponse({ description: 'Correo o contraseña incorrectos.' })
   @ApiForbiddenResponse({ description: 'Credenciales válidas de un rol sin acceso a Ruta (administrador financiero).' })
-  @ApiTooManyRequestsResponse({ description: 'Más de 5 intentos por minuto desde la misma IP.' })
+  @ApiTooManyRequestsResponse({ description: 'Más de 5 intentos fallidos (401) por minuto desde la misma IP; los logins correctos no cuentan.' })
   login(@Body() dto: LoginRutaDto): Promise<SesionRutaRespuesta> {
     return this.service.iniciarSesion(dto.correo_electronico, dto.contrasena);
   }

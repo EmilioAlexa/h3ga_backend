@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../../auth/auth.module';
+import { AlmacenLimiteLoginRuta, LimiteLoginRutaGuard, LimiteLoginRutaInterceptor } from './limite-login-ruta';
 import { SesionController } from './sesion.controller';
 import { SesionService } from './sesion.service';
 
@@ -7,7 +8,7 @@ import { SesionService } from './sesion.service';
 @Module({
   imports: [AuthModule],
   controllers: [SesionController],
-  providers: [SesionService],
+  providers: [SesionService, { provide: AlmacenLimiteLoginRuta, useFactory: () => new AlmacenLimiteLoginRuta() }, LimiteLoginRutaGuard, LimiteLoginRutaInterceptor],
   exports: [SesionService],
 })
 export class SesionModule {}

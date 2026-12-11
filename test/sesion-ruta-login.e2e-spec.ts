@@ -7,6 +7,7 @@ import * as bcrypt from 'bcrypt';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { AlmacenLimiteLoginRuta } from '../src/gestion/sesion/limite-login-ruta';
 
 // POST /api/ruta/auth/login contra PostgreSQL de pruebas real. Portada de CP-69 a CP-73 y CP-80 del login de Isaac (200 con
 // access_token, expires_in y usuario { id, nombre, rol }; correo sin distinguir mayúsculas; el token lo acepta el guard
@@ -50,6 +51,9 @@ describe('Login de compatibilidad de Ruta con PostgreSQL de pruebas', () => {
 
   beforeAll(async () => {
     const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      // Esta suite hace muchos intentos fallidos desde la misma IP: se neutraliza también el límite propio del login de Ruta.
+      .overrideProvider(AlmacenLimiteLoginRuta)
+      .useValue(new AlmacenLimiteLoginRuta(1_000_000))
       .overrideProvider(ThrottlerStorage)
       .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 60_000, isBlocked: false, timeToBlockExpire: 0 }) })
       .compile();
