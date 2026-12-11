@@ -7,6 +7,7 @@ import * as bcrypt from 'bcrypt';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { exigirBaseDePruebas, VARIABLE_BASE_DESECHABLE } from './guarda-base-pruebas';
 import { UsuariosRutaService } from '../src/gestion/usuarios-ruta/usuarios-ruta.service';
 
 // Usuarios y catálogos de compatibilidad con el contrato de Isaac (/api/ruta/usuarios, /api/ruta/auxiliares,
@@ -517,6 +518,7 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
 
     // Deja activo solo a los administradores de la prueba: el resto de la base se restaura en afterAll.
     async function aislarAdministradores(propios: string[]) {
+      exigirBaseDePruebas(); // desactiva administradores ajenos: solo en una base de pruebas
       const otros = await prisma.usuarios.findMany({ where: { activo: true, roles: { nombre: 'administrador' }, id: { notIn: propios } }, select: { id: true } });
       desactivadosAjenos.push(...otros.map((o) => o.id));
       await prisma.usuarios.updateMany({ where: { id: { in: otros.map((o) => o.id) } }, data: { activo: false } });
@@ -668,6 +670,41 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
 
     describe('protección de administradores', () => {
       afterEach(restaurarAjenos);
+
+      describe('candado de la base de pruebas', () => {
+        const con = (url?: string, extra: Record<string, string> = {}) => ({ ...(url ? { DATABASE_URL: url } : {}), ...extra }) as NodeJS.ProcessEnv;
+        it('acepta una base con "test" o "e2e" en el nombre, o la variable explícita', () => {
+          for (const u of ['postgresql://u:p@localhost:5433/h3ga_finanzas_test?schema=public', 'postgresql://u@localhost/h3ga_E2E', 'postgresql://u@localhost/TESTING']) {
+            expect(() => exigirBaseDePruebas(con(u))).not.toThrow();
+          }
+          expect(() => exigirBaseDePruebas(con('postgresql://u@localhost/h3ga_finanzas', { [VARIABLE_BASE_DESECHABLE]: '1' }))).not.toThrow();
+        });
+
+        it('rechaza con mensaje claro cualquier otra base, la variable en otro valor, y una URL ausente o inválida', () => {
+          for (const e of [
+            con('postgresql://u:p@localhost:5432/h3ga_finanzas'),
+            con('postgresql://u@localhost/h3ga_dev?schema=test'), // "test" fuera del nombre de la base no cuenta
+            con('postgresql://u@localhost/h3ga_finanzas', { [VARIABLE_BASE_DESECHABLE]: '0' }),
+            con(),
+            con('esto no es una url'),
+          ]) {
+            expect(() => exigirBaseDePruebas(e)).toThrow(/Prueba destructiva rechazada.*"test" ni "e2e".*H3GA_E2E_BASE_DESECHABLE=1/s);
+          }
+        });
+
+        it('aislarAdministradores se niega antes de tocar a nadie si la base no es de pruebas', async () => {
+          const url = process.env.DATABASE_URL;
+          const antes = await prisma.usuarios.count({ where: { activo: true, roles: { nombre: 'administrador' } } });
+          process.env.DATABASE_URL = 'postgresql://u:p@localhost:5433/h3ga_finanzas';
+          try {
+            await expect(aislarAdministradores([])).rejects.toThrow(/Prueba destructiva rechazada/);
+          } finally {
+            process.env.DATABASE_URL = url;
+          }
+          expect(desactivadosAjenos).toHaveLength(0);
+          expect(await prisma.usuarios.count({ where: { activo: true, roles: { nombre: 'administrador' } } })).toBe(antes);
+        });
+      });
 
       it('propio usuario: no puede desactivarse (400) ni cambiarse el rol (400), ni siquiera siendo el único administrador', async () => {
         const solo = await nuevo('administrador');
