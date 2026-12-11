@@ -3,10 +3,14 @@ import { DatosF1, FilaCriterio, ItemCatalogo, Seleccion } from './f1-datos';
 import { calcularEdad, formatoFecha } from '../../clientes/pdf/f0-modelo';
 import {
   ALTO_FILA,
+  alturaTabla,
+  ANCHO,
   Celda,
   crearDocumento,
+  CUERPO,
   INICIO_CUERPO,
   LIMITE_INFERIOR,
+  MARGEN_X,
   titulo,
   tabla,
 } from '../../clientes/pdf/pdf-base';
@@ -173,10 +177,17 @@ export function dibujarF1(datos: DatosF1): Promise<Buffer> {
   try {
     let y = INICIO_CUERPO;
     // Un bloque (título y tabla) no se queda huérfano al final de una página.
-    const bloque = (rotulo: string, filas: Celda[][]): void => {
+    // `juntas` son filas que siguen a la tabla y no se parten: si no caben completas en lo que queda de la
+    // página, pasan enteras a la siguiente (nunca queda una fila suelta).
+    const bloque = (rotulo: string, filas: Celda[][], juntas: Celda[][] = []): void => {
       if (y + 30 + 3 * ALTO_FILA > LIMITE_INFERIOR) y = nuevaPagina();
       titulo(doc, y, rotulo);
-      y = tabla(doc, y + 30, filas, nuevaPagina) + 22;
+      y = tabla(doc, y + 30, filas, nuevaPagina);
+      if (juntas.length > 0) {
+        if (y + alturaTabla(doc, juntas) > LIMITE_INFERIOR) y = nuevaPagina();
+        y = tabla(doc, y, juntas, nuevaPagina);
+      }
+      y += 22;
     };
     const tablaSuelta = (filas: Celda[][]): void => {
       y = tabla(doc, y, filas, nuevaPagina) + 14;
@@ -247,23 +258,23 @@ export function dibujarF1(datos: DatosF1): Promise<Buffer> {
       ...casillas(datos.catalogos.inconsistencias, datos.inconsistencias),
       subtitulo('Detalle de periodos a revisar'),
       [
-        { ancho: 1500, texto: 'Periodo', negrita: true },
-        { ancho: 2000, texto: 'Patrón', negrita: true },
-        { ancho: 1100, texto: 'Esperadas', negrita: true },
-        { ancho: 1100, texto: 'Reconocidas', negrita: true },
-        { ancho: 2000, texto: 'Evidencia disponible', negrita: true },
-        { ancho: 2272, texto: 'Acción sugerida', negrita: true },
+        { ancho: 1300, texto: 'Periodo', negrita: true },
+        { ancho: 1900, texto: 'Patrón', negrita: true },
+        { ancho: 1350, texto: 'Esperadas', negrita: true },
+        { ancho: 1600, texto: 'Reconocidas', negrita: true },
+        { ancho: 1900, texto: 'Evidencia disponible', negrita: true },
+        { ancho: 1922, texto: 'Acción sugerida', negrita: true },
       ],
       ...(datos.periodos.length === 0
         ? [[{ ancho: W, texto: 'Sin registros' }]]
         : datos.periodos.map((p): Celda[] => [
-            { ancho: 1500, texto: texto(p.periodo_reclamado) },
-            { ancho: 2000, texto: texto(p.nombre_patron) },
-            { ancho: 1100, texto: numero(p.semanas_esperadas) },
-            { ancho: 1100, texto: numero(p.semanas_reconocidas) },
-            { ancho: 2000, texto: texto(p.evidencia_disponible) },
+            { ancho: 1300, texto: texto(p.periodo_reclamado) },
+            { ancho: 1900, texto: texto(p.nombre_patron) },
+            { ancho: 1350, texto: numero(p.semanas_esperadas) },
+            { ancho: 1600, texto: numero(p.semanas_reconocidas) },
+            { ancho: 1900, texto: texto(p.evidencia_disponible) },
             {
-              ancho: 2272,
+              ancho: 1922,
               texto: `${texto(p.accion_sugerida)} (${etiqueta('inconsistencia', p.estatus)})`,
             },
           ])),
@@ -448,6 +459,7 @@ export function dibujarF1(datos: DatosF1): Promise<Buffer> {
       fila2('Número de hijos', String(datos.hijos.length), 5200),
       fila2('Edad de cada hijo', edades || '—', 5200),
       fila2('Hijos con discapacidad', String(conDiscapacidad), 5200),
+    ], [
       subtitulo('Comparativo de escenarios'),
       [
         { ancho: 3372, texto: 'Concepto', cabecera: true },
@@ -512,15 +524,37 @@ export function dibujarF1(datos: DatosF1): Promise<Buffer> {
           ])),
     ]);
 
-    bloque('14. Aviso de alcance del análisis', [
-      [{ ancho: W, texto: AVISO_ALCANCE }],
-      [{ ancho: W, texto: AVISO_CONTROL }],
-      [{ ancho: W, texto: AVISO_PRIVACIDAD }],
-      [
-        { ancho: W / 2, texto: 'Firma del cliente:\n\n\n\n' },
-        { ancho: W / 2, texto: 'Firma del asesor:\n\n\n\n' },
-      ],
-    ]);
+    // 14. Aviso de alcance: sin tabla ni recuadros, solo texto y dos líneas de firma. El aviso de privacidad y
+    // las firmas van siempre juntos (las firmas nunca quedan solas en una página).
+    const altoTexto = (t: string): number => {
+      doc.font(CUERPO).fontSize(10);
+      return doc.heightOfString(t, { width: ANCHO, align: 'justify' });
+    };
+    const parrafoLibre = (t: string): void => {
+      doc.fillColor('black').font(CUERPO).fontSize(10);
+      doc.text(t, MARGEN_X, y, { width: ANCHO, align: 'justify' });
+      y += altoTexto(t) + 10;
+    };
+    const ALTO_FIRMAS = 75;
+    if (y + 30 + altoTexto(AVISO_ALCANCE) > LIMITE_INFERIOR) y = nuevaPagina();
+    titulo(doc, y, '14. Aviso de alcance del análisis');
+    y += 30;
+    parrafoLibre(AVISO_ALCANCE);
+    if (y + altoTexto(AVISO_CONTROL) > LIMITE_INFERIOR) y = nuevaPagina();
+    parrafoLibre(AVISO_CONTROL);
+    if (y + altoTexto(AVISO_PRIVACIDAD) + 10 + ALTO_FIRMAS > LIMITE_INFERIOR) y = nuevaPagina();
+    parrafoLibre(AVISO_PRIVACIDAD);
+    const yLinea = y + 50;
+    const anchoFirma = 200;
+    doc.lineWidth(0.7).strokeColor('black');
+    [
+      [MARGEN_X + 15, 'Firma del cliente'],
+      [MARGEN_X + ANCHO - 15 - anchoFirma, 'Firma del asesor'],
+    ].forEach(([x, rotulo]) => {
+      doc.moveTo(x as number, yLinea).lineTo((x as number) + anchoFirma, yLinea).stroke();
+      doc.fillColor('black').font(CUERPO).fontSize(10);
+      doc.text(rotulo as string, x as number, yLinea + 4, { width: anchoFirma, align: 'center', lineBreak: false });
+    });
 
     doc.end();
   } catch (error) {

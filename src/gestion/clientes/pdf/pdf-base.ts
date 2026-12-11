@@ -181,6 +181,11 @@ function fila(
   return { y, alto };
 }
 
+// Alto total que ocupan `filas` si se dibujan sin salto de página.
+export function alturaTabla(doc: Doc, filas: Celda[][]): number {
+  return filas.reduce((suma, celdas) => suma + Math.max(...celdas.map((c) => alturaCelda(doc, c))), 0);
+}
+
 // Dibuja todas las filas; devuelve el borde inferior de la tabla.
 export function tabla(doc: Doc, y: number, filas: Celda[][], nuevaPagina: () => number): number {
   let actual = y;
