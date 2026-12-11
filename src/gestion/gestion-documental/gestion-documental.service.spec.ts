@@ -185,7 +185,7 @@ describe('GestionDocumentalService', () => {
     const storage = { save: jest.fn().mockResolvedValue('clave.pdf'), remove: jest.fn() };
     const service = new GestionDocumentalService(prisma as any, storage as any);
     await expect(service.addVersion('e1', archivo, auxiliar)).resolves.toEqual({ id: 'v2', numero_version: 2 });
-    expect(prisma.envios_documento.findFirst).toHaveBeenCalledWith({ where: { id: 'e1', creado_por: auxiliar.id }, select: { id: true, cliente_id: true, tarea_id: true } });
+    expect(prisma.envios_documento.findFirst).toHaveBeenCalledWith({ where: { id: 'e1', creado_por: auxiliar.id }, select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, estatus_envio_documento: { select: { es_final: true } } } });
     expect(prisma.cliente_auxiliares.findFirst).toHaveBeenCalledWith({ where: { cliente_id: 'c1', auxiliar_id: auxiliar.id, activo: true }, select: { id: true } });
     expect(storage.save).toHaveBeenCalledWith(archivo);
     expect(prisma.versiones_documento.create).toHaveBeenCalledWith({ data: { envio_id: 'e1', numero_version: 2, archivo_path: 'clave.pdf', subido_por: auxiliar.id, nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf' } });
@@ -260,5 +260,73 @@ describe('GestionDocumentalService', () => {
     await service.findVersiones('e1', auxiliar);
     const where = prisma.envios_documento.findFirst.mock.calls[0][0].where;
     expect(where).toMatchObject({ id: 'e1', OR: expect.arrayContaining([expect.objectContaining({ tarea_id: null, creado_por: auxiliar.id })]) });
+  });
+
+  it('incorpora la versión aprobada al expediente reutilizando el archivo y confirmando el documento', async () => {
+    const create = jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'doc1', ...data }));
+    const findMany = jest.fn().mockResolvedValue([]);
+    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'Acta de Nacimiento' }) }, documentos_clientes: { create, findMany } };
+    const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
+    const service = new GestionDocumentalService({} as any, {} as any);
+    await expect(service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 5 }, version, '  Correcto  ')).resolves.toEqual({
+      documento: expect.objectContaining({ id: 'doc1' }),
+      archivosReemplazados: [],
+    });
+    expect(create).toHaveBeenCalledWith({ data: { cliente_id: 'c1', tipo_documento_id: 5, archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', estatus: 'si', observaciones: 'Correcto', subido_por: auxiliar.id, fecha_carga: version.fecha_carga }, select: expect.any(Object) });
+  });
+
+  it('no busca duplicados de un tipo que no es único', async () => {
+    const create = jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'doc1', ...data }));
+    const findMany = jest.fn();
+    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'Otro documento' }) }, documentos_clientes: { create, findMany } };
+    const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
+    const service = new GestionDocumentalService({} as any, {} as any);
+    await service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 9 }, version, undefined);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('reemplaza el borrador general del mismo tipo único y devuelve el archivo anterior para limpieza posterior', async () => {
+    const create = jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'doc1', ...data }));
+    const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    const findMany = jest.fn().mockResolvedValue([{ id: 'viejo', archivo_path: 'viejo.pdf', estatus: 'por_confirmar', _count: { envios_documento: 0, serviciosComplementariosDocumentos: 0 } }]);
+    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'CURP' }) }, documentos_clientes: { create, findMany, deleteMany } };
+    const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
+    const service = new GestionDocumentalService({} as any, {} as any);
+    await expect(service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 5 }, version, undefined)).resolves.toMatchObject({ archivosReemplazados: ['viejo.pdf'] });
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['viejo'] } } });
+  });
+
+  it('bloquea la incorporación si el tipo único vigente ya está confirmado o referenciado', async () => {
+    for (const vigente of [
+      { id: 'v', archivo_path: 'v.pdf', estatus: 'si', _count: { envios_documento: 0, serviciosComplementariosDocumentos: 0 } },
+      { id: 'v', archivo_path: 'v.pdf', estatus: 'por_confirmar', _count: { envios_documento: 1, serviciosComplementariosDocumentos: 0 } },
+      { id: 'v', archivo_path: 'v.pdf', estatus: null, _count: { envios_documento: 0, serviciosComplementariosDocumentos: 1 } },
+    ]) {
+      const create = jest.fn();
+      const deleteMany = jest.fn();
+      const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'INE' }) }, documentos_clientes: { create, findMany: jest.fn().mockResolvedValue([vigente]), deleteMany } };
+      const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
+      const service = new GestionDocumentalService({} as any, {} as any);
+      await expect(service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 5 }, version, undefined)).rejects.toBeInstanceOf(ConflictException);
+      expect(create).not.toHaveBeenCalled();
+      expect(deleteMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('elimina los archivos reemplazados después del commit sin fallar si alguno ya no existe', async () => {
+    const storage = { remove: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('no existe')) };
+    const service = new GestionDocumentalService({} as any, storage as any);
+    await expect(service.limpiarArchivosReemplazados(['uno.pdf', 'dos.pdf'])).resolves.toBeUndefined();
+    expect(storage.remove).toHaveBeenNthCalledWith(1, 'uno.pdf');
+    expect(storage.remove).toHaveBeenNthCalledWith(2, 'dos.pdf');
+  });
+
+  it('no permite una nueva versión de un envío ya validado o cerrado', async () => {
+    const prisma = { envios_documento: { findFirst: jest.fn().mockResolvedValue({ id: 'e1', cliente_id: 'c1', tarea_id: null, documento_cliente_id: 'doc1', estatus_envio_documento: { es_final: true } }) } };
+    const storage = { save: jest.fn(), remove: jest.fn() };
+    const service = new GestionDocumentalService(prisma as any, storage as any);
+    await expect(service.addVersion('e1', archivo, auxiliar)).rejects.toBeInstanceOf(ConflictException);
+    expect(storage.save).not.toHaveBeenCalled();
+    expect(storage.remove).not.toHaveBeenCalled();
   });
 });
