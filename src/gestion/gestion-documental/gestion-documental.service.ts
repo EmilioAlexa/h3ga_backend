@@ -7,6 +7,8 @@ import { DocumentStorageService } from './document-storage.service';
 import { CargarDocumentoDto, MetadatosDocumentoDto, QueryDocumentosDto } from './dto/documento-expediente.dto';
 import { validarDocumento } from './documento-expediente.validator';
 import { assertAsesor, CAMPOS, modalidadDeEtapa, seleccionActual } from '../modalidades/modalidades.rules';
+import { REEMPLAZO_BLOQUEADO } from '../documentos-cliente/documentos-subir.service';
+import { TIPOS_DOCUMENTO_UNICOS } from '../documentos-cliente/reglas-archivo';
 
 const documentoSelect = { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, numero_referencia: true, fecha_carga: true, observaciones: true, subido_por: true, etapa_tramite_id: true, tipo_documento: { select: { nombre: true } }, etapa_tramite: { select: { cliente_id: true, etapas_proceso: { select: { numero_paso: true, nombre: true } } } } } satisfies Prisma.documentos_clientesSelect;
 
@@ -98,6 +100,67 @@ export class GestionDocumentalService {
       if (d.etapa_tramite && d.etapa_tramite.cliente_id !== d.cliente_id) throw new ConflictException('Documento asociado a una etapa de otro cliente; requiere conciliación');
       return { ...d, estatus: d.estatus ?? 'por_confirmar', modalidad: d.etapa_tramite ? modalidadDeEtapa(d.etapa_tramite.etapas_proceso) : null, general: d.etapa_tramite_id === null };
     });
+  }
+
+  // Incorpora al expediente la versión aprobada por el asesor reutilizando la misma clave de
+  // almacenamiento de versiones_documento: no se copia ni se vuelve a guardar el archivo.
+  //
+  // Los tipos únicos (los mismos de la subida) no deben quedar duplicados en el expediente. Si ya
+  // existe uno del mismo tipo y es general: se bloquea cuando está confirmado o referenciado, y se
+  // reemplaza cuando es un borrador sin referencias. Los archivos reemplazados se devuelven para que
+  // el llamador los limpie DESPUÉS del commit (nunca dentro de la transacción).
+  async incorporarVersionAprobada(
+    tx: Prisma.TransactionClient,
+    envio: { cliente_id: string; tipo_documento_id: number },
+    version: { archivo_path: string; nombre_archivo_original: string | null; mime_type: string | null; subido_por: string; fecha_carga: Date },
+    comentario: string | undefined,
+  ): Promise<{ documento: { id: string }; archivosReemplazados: string[] }> {
+    const tipo = await tx.tipo_documento.findUnique({ where: { id: envio.tipo_documento_id }, select: { nombre: true } });
+    if (!tipo) throw new BadRequestException('El tipo de documento no existe');
+
+    let archivosReemplazados: string[] = [];
+    if (TIPOS_DOCUMENTO_UNICOS.includes(tipo.nombre)) {
+      const vigentes = await tx.documentos_clientes.findMany({
+        where: { cliente_id: envio.cliente_id, tipo_documento_id: envio.tipo_documento_id, etapa_tramite_id: null },
+        select: { id: true, archivo_path: true, estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } },
+      });
+      if (vigentes.some((v) => v.estatus === 'si' || v._count.envios_documento > 0 || v._count.serviciosComplementariosDocumentos > 0)) {
+        throw new ConflictException(REEMPLAZO_BLOQUEADO);
+      }
+      if (vigentes.length > 0) {
+        await tx.documentos_clientes.deleteMany({ where: { id: { in: vigentes.map((v) => v.id) } } });
+        archivosReemplazados = vigentes.map((v) => v.archivo_path);
+      }
+    }
+
+    const documento = await tx.documentos_clientes.create({
+      data: {
+        cliente_id: envio.cliente_id,
+        tipo_documento_id: envio.tipo_documento_id,
+        archivo_path: version.archivo_path,
+        nombre_archivo_original: version.nombre_archivo_original,
+        mime_type: version.mime_type,
+        // La validación del asesor confirma el documento; queda protegido frente a reemplazos y borrados.
+        estatus: 'si',
+        observaciones: comentario?.trim() || null,
+        subido_por: version.subido_por,
+        fecha_carga: version.fecha_carga,
+      },
+      select: { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, subido_por: true },
+    });
+    return { documento, archivosReemplazados };
+  }
+
+  // Limpieza best-effort de los archivos sustituidos: un huérfano no debe tumbar una validación que
+  // ya se confirmó en PostgreSQL. Se invoca solo después del commit de la transacción.
+  async limpiarArchivosReemplazados(claves: string[]): Promise<void> {
+    for (const clave of claves) {
+      try {
+        await this.storage.remove(clave);
+      } catch {
+        this.logger.warn(`No se pudo borrar el archivo reemplazado ${clave}.`);
+      }
+    }
   }
 
   async cargarDocumento(clienteId: string, dto: CargarDocumentoDto, file: Express.Multer.File | undefined, user: CurrentUser) {
@@ -208,8 +271,13 @@ export class GestionDocumentalService {
 
   async addVersion(envioId: string, file: Express.Multer.File, user: CurrentUser) {
     this.requireAuxiliar(user);
-    const envio = await this.prisma.envios_documento.findFirst({ where: { id: envioId, creado_por: user.id }, select: { id: true, cliente_id: true, tarea_id: true } });
+    const envio = await this.prisma.envios_documento.findFirst({
+      where: { id: envioId, creado_por: user.id },
+      select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, estatus_envio_documento: { select: { es_final: true } } },
+    });
     if (!envio) throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
+    // Una vez validado (documento incorporado) o cerrado, el envío conserva su historial y no admite más versiones.
+    if (envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) throw new ConflictException('El envío ya está cerrado y no admite nuevas versiones');
     // Los envíos con tarea conservan la validación de pertenencia y disponibilidad de la tarea.
     if (envio.tarea_id) {
       const tarea = await this.prisma.tareas_auxiliar.findFirst({ where: { id: envio.tarea_id, auxiliar_id: user.id, estatus: { notIn: ['validada', 'cancelada'] } }, select: { id: true } });

@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { GestionDocumentalService } from '../gestion-documental/gestion-documental.service';
 import { CreateAsignacionDto } from './dto/create-asignacion.dto';
 import { CreateTareaDto } from './dto/create-tarea.dto';
 import { QueryAsignacionesDto } from './dto/query-asignaciones.dto';
@@ -18,7 +19,7 @@ const clienteAsignacionSelect = {
 
 @Injectable()
 export class GestionAuxiliaresService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly documental: GestionDocumentalService) {}
 
   async listAuxiliares(user: CurrentUser) {
     this.requireAsesor(user);
@@ -101,29 +102,99 @@ export class GestionAuxiliaresService {
 
   async findEnviosTarea(id: string, user: CurrentUser) {
     await this.getTareaAccesible(id, user);
-    return this.prisma.envios_documento.findMany({ where: { tarea_id: id }, include: { estatus_envio_documento: true, versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 } }, orderBy: { actualizado_en: 'desc' } });
+    const where: Prisma.envios_documentoWhereInput = { tarea_id: id };
+    // La tabla de revisión del asesor solo conserva lo que aún requiere acción; los envíos validados o
+    // cancelados permanecen consultables en el historial y en la consulta documental del cliente.
+    if (user.roles.nombre === 'asesor') {
+      where.documento_cliente_id = null;
+      where.estatus_envio_documento = { es_final: false };
+    }
+    return this.prisma.envios_documento.findMany({ where, include: { estatus_envio_documento: true, versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 } }, orderBy: { actualizado_en: 'desc' } });
   }
 
   async revisarEnvio(id: string, resultado: 'validado' | 'no_validado', comentario: string | undefined, user: CurrentUser) {
     this.requireAsesor(user);
     if (resultado === 'no_validado' && !comentario?.trim()) throw new BadRequestException('La observación es obligatoria cuando el documento no es validado');
-    const envio = await this.prisma.envios_documento.findFirst({ where: { id, tareas_auxiliar: { asignado_por: user.id } }, include: { versiones_documento: { where: { resultado: null }, orderBy: { numero_version: 'desc' }, take: 1 } } });
-    if (!envio) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
-    const version = envio.versiones_documento[0];
-    if (!version) throw new BadRequestException('No existe una versión pendiente de revisión');
+    const where = this.envioDelAsesor(id, user);
+    const autorizado = await this.prisma.envios_documento.findFirst({ where, select: { id: true } });
+    if (!autorizado) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
     const statusName = resultado === 'validado' ? 'Validado' : 'No validado';
     const status = await this.prisma.estatus_envio_documento.findUnique({ where: { nombre: statusName } });
-    return this.prisma.$transaction(async (tx) => {
-      await tx.versiones_documento.update({ where: { id: version.id }, data: { resultado, comentario: comentario?.trim(), revisor_id: user.id, fecha_revision: new Date() } });
-      await tx.envios_documento.update({ where: { id }, data: { estatus_id: status?.id ?? envio.estatus_id, actualizado_en: new Date(), cerrado_en: resultado === 'validado' ? new Date() : null } });
-      const envios = await tx.envios_documento.findMany({ where: { tarea_id: envio.tarea_id! }, include: { versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 } } });
+    if (!status) throw new ServiceUnavailableException('El catálogo de estatus de envío está incompleto');
+    const ahora = new Date();
+    const revision = await this.prisma.$transaction(async (tx) => {
+      // Serializa revisiones concurrentes del mismo envío: una segunda validación no crea otro documento.
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM envios_documento WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      const envio = await tx.envios_documento.findFirst({
+        where,
+        include: {
+          versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 },
+          documentos_clientes: { select: { id: true, cliente_id: true } },
+        },
+      });
+      if (!envio) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      const version = envio.versiones_documento[0];
+      if (!version) throw new BadRequestException('No existe una versión pendiente de revisión');
+
+      // Validación idempotente: si el envío ya apunta a un documento del mismo cliente, no se duplica.
+      if (envio.documento_cliente_id) {
+        if (!envio.documentos_clientes || envio.documentos_clientes.cliente_id !== envio.cliente_id) {
+          throw new ConflictException('El envío está vinculado a un documento de otro cliente o inexistente; requiere conciliación');
+        }
+        if (resultado === 'no_validado') throw new ConflictException('El envío ya está validado y no puede marcarse como no validado');
+        return { respuesta: await this.respuestaRevision(tx, envio.tarea_id, envio.id), archivosReemplazados: [] as string[] };
+      }
+      if (version.resultado === 'no_validado') throw new BadRequestException('No existe una versión pendiente de revisión');
+      if (resultado === 'no_validado' && version.resultado === 'validado') throw new ConflictException('La versión ya fue validada; se requiere una nueva versión para rechazarla');
+
+      // La versión validada se incorpora al expediente reutilizando su archivo. Los envíos no validados
+      // conservan únicamente su historial de versiones y observaciones.
+      const incorporado = resultado === 'validado'
+        ? await this.documental.incorporarVersionAprobada(tx, envio, version, comentario)
+        : null;
+      const documento = incorporado?.documento ?? null;
+      const archivosReemplazados = incorporado?.archivosReemplazados ?? [];
+
+      // Una versión ya validada previamente conserva su revisor y fecha originales; solo se completa su vínculo.
+      if (version.resultado === null) {
+        await tx.versiones_documento.update({ where: { id: version.id }, data: { resultado, comentario: comentario?.trim(), revisor_id: user.id, fecha_revision: ahora } });
+      }
+      await tx.envios_documento.update({
+        where: { id: envio.id },
+        data: { estatus_id: status.id, actualizado_en: ahora, cerrado_en: resultado === 'validado' ? ahora : null, ...(documento ? { documento_cliente_id: documento.id } : {}) },
+      });
+
+      // Los envíos sin tarea no alteran el seguimiento de tareas.
+      if (!envio.tarea_id) {
+        return { respuesta: await tx.envios_documento.findUnique({ where: { id: envio.id } }), archivosReemplazados };
+      }
+
+      const envios = await tx.envios_documento.findMany({ where: { tarea_id: envio.tarea_id }, include: { versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 } } });
       const todosValidados = envios.length > 0 && envios.every((item) => item.versiones_documento[0]?.resultado === 'validado');
       const estadoTarea = resultado === 'no_validado' ? 'correcciones' : todosValidados ? 'validada' : 'en_revision';
-      return tx.tareas_auxiliar.update({ where: { id: envio.tarea_id! }, data: { estatus: estadoTarea, validado_por: estadoTarea === 'validada' ? user.id : null, validado_en: estadoTarea === 'validada' ? new Date() : null, completado_en: estadoTarea === 'validada' ? new Date() : null } });
+      const respuesta = await tx.tareas_auxiliar.update({ where: { id: envio.tarea_id }, data: { estatus: estadoTarea, validado_por: estadoTarea === 'validada' ? user.id : null, validado_en: estadoTarea === 'validada' ? ahora : null, completado_en: estadoTarea === 'validada' ? ahora : null } });
+      return { respuesta, archivosReemplazados };
     });
+
+    // Los archivos sustituidos se borran solo cuando la transacción ya quedó confirmada.
+    if (revision.archivosReemplazados.length > 0) {
+      await this.documental.limpiarArchivosReemplazados(revision.archivosReemplazados);
+    }
+    return revision.respuesta;
   }
 
   async assertTareaAuxiliar(id: string, auxiliarId: string) { return this.prisma.tareas_auxiliar.findFirst({ where: { id, auxiliar_id: auxiliarId, estatus: { notIn: ['validada', 'cancelada'] } } }); }
+
+  private envioDelAsesor(id: string, user: CurrentUser): Prisma.envios_documentoWhereInput {
+    return { id, OR: [{ tareas_auxiliar: { asignado_por: user.id } }, { tarea_id: null, clientes: { asesor_id: user.id } }] };
+  }
+
+  private respuestaRevision(tx: Prisma.TransactionClient, tareaId: string | null, envioId: string) {
+    return tareaId
+      ? tx.tareas_auxiliar.findUnique({ where: { id: tareaId } })
+      : tx.envios_documento.findUnique({ where: { id: envioId } });
+  }
 
   private async getTareaAccesible(id: string, user: CurrentUser) {
     const where = user.roles.nombre === 'asesor' ? { id, asignado_por: user.id } : user.roles.nombre === 'auxiliar administrativo' ? { id, auxiliar_id: user.id } : null;
