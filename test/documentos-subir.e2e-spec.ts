@@ -409,6 +409,31 @@ describe('Subida de documentos del cliente con PostgreSQL de pruebas', () => {
     expect(guardados).toHaveLength(0);
   });
 
+  it('el auxiliar autorizado (incluso quien subió el documento) recibe 403 al editar (PATCH) y al borrar (DELETE); administrador y financiero 403; sin token 401; el documento no cambia', async () => {
+    const c = await cliente(asesorA, 'aux-sin-borrado');
+    await autorizar(c, auxiliar, true);
+    const subido = await subir(c, tAux, 13, pdf('del-auxiliar.pdf'), { observaciones: 'original' }).expect(201);
+    const ruta = `/api/gestion/documental/documentos/${subido.body.id}`;
+    const estados: Record<string, number> = {};
+    for (const [nombre, token] of [['auxiliar', tAux], ['auxiliarSin', tAuxSin], ['admin', tAdmin], ['financiero', tFin]] as const) {
+      estados[`patch_${nombre}`] = (await request(app.getHttpServer()).patch(ruta).set('Authorization', `Bearer ${token}`).send({ observaciones: 'cambiado' })).status;
+      estados[`delete_${nombre}`] = (await request(app.getHttpServer()).delete(ruta).set('Authorization', `Bearer ${token}`)).status;
+    }
+    estados.patch_sinToken = (await request(app.getHttpServer()).patch(ruta).send({ observaciones: 'cambiado' })).status;
+    estados.delete_sinToken = (await request(app.getHttpServer()).delete(ruta)).status;
+    expect(estados).toEqual({
+      patch_auxiliar: 403, delete_auxiliar: 403, patch_auxiliarSin: 403, delete_auxiliarSin: 403,
+      patch_admin: 403, delete_admin: 403, patch_financiero: 403, delete_financiero: 403,
+      patch_sinToken: 401, delete_sinToken: 401,
+    });
+    const fila = await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: subido.body.id } });
+    expect(fila.observaciones).toBe('original');
+    // El asesor dueño sigue pudiendo editar y borrar.
+    await request(app.getHttpServer()).patch(ruta).set('Authorization', `Bearer ${tA}`).send({ observaciones: 'del asesor' }).expect(200);
+    await request(app.getHttpServer()).delete(ruta).set('Authorization', `Bearer ${tA}`).expect(204);
+    expect(await prisma.documentos_clientes.count({ where: { id: subido.body.id } })).toBe(0);
+  });
+
   it('un cliente pausado: 409 sin guardar nada; reactivado, sube', async () => {
     const c = await cliente(asesorA, 'pausado', true);
     const r = await subir(c, tA, 13, pdf()).expect(409);
