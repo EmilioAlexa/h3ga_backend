@@ -65,17 +65,16 @@ export class CrearUsuarioRutaDto {
   activo?: boolean;
 }
 
-// Cuerpo de PATCH /ruta/usuarios/:id. Acepta la misma forma que el formulario de Isaac (rol_id y activo incluidos) para que
-// la pantalla no cambie, pero en esta entrega rol_id y activo solo se admiten con el valor que el usuario ya tiene: cambiar
-// el rol o desactivar a alguien (A4) queda para después del aviso a Gael.
+// Cuerpo de PATCH /ruta/usuarios/:id (misma forma que el formulario de Isaac). rol_id y activo cambian el rol y el estado con
+// las reglas de protección del servicio; mandarlos con el valor actual no cambia nada.
 export class ActualizarUsuarioRutaDto {
-  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(ID_MIN) @Max(ID_MAX) rol_id?: number;
+  @ApiPropertyOptional({ description: 'Id de rol de Ruta: 1 asesor, 2 auxiliar, 3 supervisor.' }) @IsOptional() @IsInt() @Min(ID_MIN) @Max(ID_MAX) rol_id?: number;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(ID_MIN) @Max(ID_MAX) tipo_asesor_id?: number | null;
   @ApiPropertyOptional() @IsOptional() @Transform(recortar) @IsString() @IsNotEmpty() @MaxLength(100) nombre?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(recortar) @IsString() @IsNotEmpty() @MaxLength(100) apellido_paterno?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(recortar) @IsString() @MaxLength(100) apellido_materno?: string;
   @ApiPropertyOptional({ maxLength: 254 }) @IsOptional() @Transform(recortar) @IsEmail() @MaxLength(254) correo_electronico?: string;
-  @ApiPropertyOptional() @IsOptional() @IsBoolean() activo?: boolean;
+  @ApiPropertyOptional({ description: 'false desactiva (el token vigente deja de servir de inmediato); true reactiva.' }) @IsOptional() @IsBoolean() activo?: boolean;
 }
 
 export class RestablecerContrasenaRutaDto {
