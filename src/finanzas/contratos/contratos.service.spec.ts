@@ -21,7 +21,7 @@ describe('ContratosService advisor policy', () => {
       $executeRaw: jest.fn(async () => 1),
       $queryRaw: jest.fn(async (query: { strings: string[] }) => {
         const sql = query.strings.join('');
-        if (sql.includes('FOR UPDATE')) return [{ id: customerId, pausado: false }];
+        if (sql.includes('FOR UPDATE')) return [{ id: customerId, pausado: false, asesor_id: advisorId }];
         if (sql.includes('clock_timestamp')) return [{ instante: new Date('2026-11-09T12:00:00Z'), anio: 2026 }];
         if (sql.includes('INSERT INTO')) return [{ ultimo: 1n }];
         return [];
@@ -37,6 +37,7 @@ describe('ContratosService advisor policy', () => {
         })),
       },
       contratos: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn(async () => null),
         create: jest.fn(async ({ data }: any) => ({ ...contract, ...data })),
       },
@@ -78,6 +79,104 @@ describe('ContratosService advisor policy', () => {
     }));
   });
 
+  describe('one active contract per customer', () => {
+    const dto = { cliente_id: customerId, servicio_id: 1, fecha_contrato: new Date('2026-11-09'), asesor_id: advisorId };
+    const actor = { id: advisorId, activo: true, roles: { nombre: 'administrador' } };
+    const previous = (nombre: string) => [{ estados_contratos: { nombre } }];
+    beforeEach(() => {
+      tx.pagos_programados = { findMany: jest.fn().mockResolvedValue([]) };
+      tx.pagos = { findMany: jest.fn().mockResolvedValue([]) };
+    });
+    it.each(['administrador', 'administrador financiero', 'asesor'])('blocks another service for %s', async nombre => {
+      tx.contratos.findMany.mockResolvedValue(previous('Activo'));
+      const request = nombre === 'asesor' ? { ...dto, asesor_id: undefined } : dto;
+      await expect(service.create(request, { ...actor, roles: { nombre } })).rejects.toMatchObject({ status: 409 });
+      expect(tx.contratos.findMany.mock.calls[0][0].where).toEqual({ cliente_id: customerId });
+      expect(tx.contratos.create).not.toHaveBeenCalled();
+    });
+    it.each(['Finalizado', 'Cancelado'])('allows a settled predecessor in %s', async state => {
+      tx.contratos.findMany.mockResolvedValue(previous(state));
+      tx.pagos_programados.findMany.mockResolvedValue([{ monto_esperado: '20', fecha_vencimiento: null,
+        estados_pago_programado: null, pagos: [{ monto: '20', estados_pago: { nombre: 'Validado' } }] }]);
+      await expect(service.create(dto, actor)).resolves.toBeDefined();
+    });
+    it.each(['Pendiente', 'Rechazado', 'Validado'])('blocks open balances with %s payments', async nombre => {
+      tx.contratos.findMany.mockResolvedValue(previous('Finalizado'));
+      tx.pagos_programados.findMany.mockResolvedValue([{ monto_esperado: '20', fecha_vencimiento: new Date('2000-01-01'),
+        estados_pago_programado: { nombre: 'Cubierto' }, pagos: [{ monto: '10', estados_pago: { nombre } }] }]);
+      await expect(service.create(dto, actor)).rejects.toMatchObject({ status: 409 });
+    });
+    it('blocks an unclosed historical contract without modifying it', async () => {
+      tx.contratos.findMany.mockResolvedValue(previous('Borrador'));
+      await expect(service.create(dto, actor)).rejects.toMatchObject({ status: 409 });
+      expect(tx.contratos.create).not.toHaveBeenCalled();
+    });
+    it('checks payments under review even without a linked obligation', async () => {
+      tx.contratos.findMany.mockResolvedValue(previous('Cancelado'));
+      tx.pagos.findMany.mockResolvedValue([{ estados_pago: { nombre: 'Pendiente de autorización' } }]);
+      await expect(service.create(dto, actor)).rejects.toMatchObject({ status: 409 });
+      expect(tx.contratos.create).not.toHaveBeenCalled();
+    });
+    it('checks again after a concurrent applicant releases the customer lock (simulated)', async () => {
+      let committed = false;
+      let release!: () => void;
+      const waiting = new Promise<void>(resolve => { release = resolve; });
+      const raw = tx.$queryRaw.getMockImplementation();
+      let lockers = 0;
+      tx.$queryRaw.mockImplementation(async (sql: any) => {
+        if (sql.sql.includes('FOR UPDATE') && ++lockers === 2) await waiting;
+        return raw(sql);
+      });
+      tx.contratos.findMany.mockImplementation(async () => committed ? previous('Activo') : []);
+      prisma.$transaction.mockImplementation(async (callback: any) => {
+        const result = await callback(tx);
+        committed = true;
+        release();
+        return result;
+      });
+      const results = await Promise.allSettled([service.create(dto, actor), service.create(dto, actor)]);
+      expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(tx.contratos.create).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('fails before reserving a folio if Activo is missing', async () => {
+    tx.estados_contratos.findUnique.mockResolvedValueOnce(null);
+    await expect(service.create({ cliente_id:customerId, servicio_id:1, fecha_contrato:new Date('2026-11-09') },
+      {id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toMatchObject({status:409});
+    expect(tx.contratos.create).not.toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.calls.some(([sql]: any[]) => sql.sql.includes('INSERT INTO'))).toBe(false);
+  });
+
+  it('checks ownership after waiting for the same client row lock used by reassignment', async () => {
+    let release!: (rows: unknown[]) => void;
+    const locked = new Promise<unknown[]>(resolve => { release = resolve; });
+    tx.$queryRaw.mockImplementationOnce(() => locked);
+    const creating = service.create({cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09')},
+      {id:advisorId,activo:true,roles:{nombre:'asesor'}});
+    const rejected = expect(creating).rejects.toMatchObject({status:404});
+    release([{id:customerId,pausado:false,asesor_id:anotherAdvisorId}]);
+    await rejected;
+    expect(tx.contratos.create).not.toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.calls[0][0].sql).toContain('FOR UPDATE');
+    expect(tx.$queryRaw.mock.calls[0][0].sql).toContain('"asesor_id"');
+  });
+
+  it('rechecks an advisor account changed after JWT authentication while holding its row lock', async () => {
+    tx.usuarios.findUnique.mockResolvedValueOnce({id:advisorId,activo:false,roles:{nombre:'asesor'}});
+    await expect(service.create({cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09')},
+      {id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toMatchObject({status:400});
+    expect(tx.$queryRaw.mock.calls[1][0].sql).toContain('FOR SHARE OF u, r');
+    expect(tx.contratos.create).not.toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.calls.some(([sql]:any[])=>sql.sql.includes('INSERT INTO'))).toBe(false);
+  });
+
+  it('rejects an injected state even if called outside the HTTP validation pipe', async () => {
+    await expect(service.create({cliente_id:customerId,servicio_id:1,fecha_contrato:new Date(),estado_contrato_id:901} as any,
+      {id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toMatchObject({status:400});
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('uses the authenticated advisor as owner and rejects a supplied owner', async () => {
     const result = await service.create(
       {
@@ -85,8 +184,7 @@ describe('ContratosService advisor policy', () => {
         servicio_id: 1,
         folio: 'UNIT-001',
         fecha_contrato: new Date('2026-11-09'),
-        estado_contrato_id: 1,
-      } as any,
+        } as any,
       { id: advisorId, activo: true, roles: { nombre: 'asesor' } },
     );
 
@@ -100,8 +198,7 @@ describe('ContratosService advisor policy', () => {
           asesor_id: anotherAdvisorId,
           folio: 'UNIT-002',
           fecha_contrato: new Date('2026-11-09'),
-          estado_contrato_id: 1,
-        } as any,
+          } as any,
         { id: advisorId, activo: true, roles: { nombre: 'asesor' } },
       ),
     ).rejects.toThrow('asesor_id no se acepta');
@@ -113,7 +210,7 @@ describe('ContratosService advisor policy', () => {
     ['M40R', {salario_diario:'300.00'}, 'seguimiento_m40_retroactiva'],
   ])('persists explicit %s conditions inside contract creation without scheduling payments', async (code, conditions, relation) => {
     tx.servicios.findUnique.mockResolvedValueOnce({id:1,codigo_folio:code});
-    await service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),estado_contrato_id:1,...conditions} as any, {id:advisorId,activo:true,roles:{nombre:'asesor'}});
+    await service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),...conditions} as any, {id:advisorId,activo:true,roles:{nombre:'asesor'}});
     const data = tx.contratos.create.mock.calls[0][0].data;
     expect(data[relation].create).toMatchObject(code === 'M40' ? {cantidad_meses:6,salario_diario:'300.00',monto_mensual:'1500.25'} : conditions);
     expect(data.pagos_programados).toBeUndefined();
@@ -121,24 +218,24 @@ describe('ContratosService advisor policy', () => {
   });
 
   it('rejects incompatible APD financial fields before saving the contract', async () => {
-    await expect(service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),estado_contrato_id:1,salario_diario:'300.00'} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toThrow('Salario diario no disponible');
+    await expect(service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),salario_diario:'300.00'} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toThrow('Salario diario no disponible');
     expect(tx.contratos.create).not.toHaveBeenCalled();
   });
 
   it.each(['Cambaceo','Marketing'])('stores the real APD sale type %s without generating obligations', async (name) => {
     tx.tipos_venta = {findUnique:jest.fn().mockResolvedValue({id:77,nombre:name,activo:true})};
-    await service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),estado_contrato_id:1,tipo_venta_id:77} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}});
+    await service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),tipo_venta_id:77} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}});
     expect(tx.contratos.create.mock.calls[0][0].data.seguimiento_apd).toEqual({create:{tipo_venta_id:77}});
     expect(tx.contratos.create.mock.calls[0][0].data.pagos_programados).toBeUndefined();
   });
   it.each(['M10','M40','M40R'])('rejects APD sale type on %s', async (code) => {
     tx.servicios.findUnique.mockResolvedValue({id:1,codigo_folio:code});
-    await expect(service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),estado_contrato_id:1,tipo_venta_id:77} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toThrow('solo almacena tipo de venta en APD');
+    await expect(service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),tipo_venta_id:77} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toThrow('solo almacena tipo de venta en APD');
     expect(tx.contratos.create).not.toHaveBeenCalled();
   });
   it('rejects inactive sale types and exposes only real authorized options', async () => {
     tx.tipos_venta = {findUnique:jest.fn().mockResolvedValue({id:77,nombre:'Marketing',activo:false})};
-    await expect(service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),estado_contrato_id:1,tipo_venta_id:77} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toThrow('Tipo de venta no disponible');
+    await expect(service.create({monto_total_pactado:'1000.00',cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2026-11-09'),tipo_venta_id:77} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}})).rejects.toThrow('Tipo de venta no disponible');
     prisma.servicios = {findMany:jest.fn().mockResolvedValue([])};
     prisma.estados_contratos = {findMany:jest.fn().mockResolvedValue([])};
     prisma.tipos_venta = {findMany:jest.fn().mockResolvedValue([])};
@@ -157,7 +254,6 @@ describe('ContratosService advisor policy', () => {
         cliente_id: customerId,
         servicio_id: 1,
         fecha_contrato: new Date('2026-11-09'),
-        estado_contrato_id: 1,
         ...(['M10','M40'].includes(code) ? { periodo_contrato: '12 meses' } : {}),
       }, { id: advisorId, activo: true, roles: { nombre: 'asesor' } });
       expect(result.monto_total_pactado).toBeNull();
@@ -176,8 +272,7 @@ describe('ContratosService advisor policy', () => {
       monto_total_pactado: '1000.00', cliente_id: customerId,
       servicio_id: 1,
       fecha_contrato: new Date('2026-11-09'),
-      estado_contrato_id: 1,
-    } as any, { id: advisorId, activo: true, roles: { nombre: 'asesor' } }))
+      } as any, { id: advisorId, activo: true, roles: { nombre: 'asesor' } }))
       .rejects.toMatchObject({ status: 409 });
     expect(tx.contratos.create).not.toHaveBeenCalled();
   });
@@ -191,7 +286,7 @@ describe('ContratosService advisor policy', () => {
     tx.servicios.findUnique.mockResolvedValueOnce({ id: 1, codigo_folio: code });
     tx.$queryRaw.mockImplementation(async (query: { strings: string[] }) => {
       const sql = query.strings.join('');
-      if (sql.includes('FOR UPDATE')) return [{ id: customerId, pausado: false }];
+      if (sql.includes('FOR UPDATE')) return [{ id: customerId, pausado: false, asesor_id: advisorId }];
       if (sql.includes('clock_timestamp')) return [{ instante: new Date('2027-01-01T05:00:00Z'), anio: 2027 }];
       if (sql.includes('INSERT INTO')) return [{ ultimo: 1n }];
       return [];
@@ -200,8 +295,7 @@ describe('ContratosService advisor policy', () => {
       monto_total_pactado: '1000.00', cliente_id: customerId,
       servicio_id: 1,
       fecha_contrato: new Date('2026-12-31'),
-      estado_contrato_id: 1,
-    } as any, { id: advisorId, activo: true, roles: { nombre: 'asesor' } });
+      } as any, { id: advisorId, activo: true, roles: { nombre: 'asesor' } });
     expect(result.folio).toBe(expected);
   });
 
@@ -235,7 +329,7 @@ describe('ContratosService advisor policy', () => {
   });
   it.each(['M10','M40'])('persists the %s price and estimated term in the existing transaction',async(code)=>{
     tx.servicios.findUnique.mockResolvedValue({id:1,codigo_folio:code});
-    const result=await service.create({cliente_id:customerId,servicio_id:1,estado_contrato_id:1,fecha_contrato:new Date('2027-01-15'),periodo_contrato:'12 meses',plazo_indefinido:false,fecha_termino_estimada:'2028-02-15',monto_total_pactado:'12000.25'} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}});
+    const result=await service.create({cliente_id:customerId,servicio_id:1,fecha_contrato:new Date('2027-01-15'),periodo_contrato:'12 meses',plazo_indefinido:false,fecha_termino_estimada:'2028-02-15',monto_total_pactado:'12000.25'} as any,{id:advisorId,activo:true,roles:{nombre:'asesor'}});
     expect(result.fecha_termino_estimada).toEqual(new Date('2028-02-15'));
     expect(result.monto_total_pactado!.toFixed(2)).toBe('12000.25');
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);

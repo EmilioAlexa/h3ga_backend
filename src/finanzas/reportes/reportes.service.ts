@@ -241,7 +241,9 @@ export class ReportesFinancierosService {
     if (query.forma_pago_id) clauses.push(Prisma.sql`p."forma_pago_id" = ${query.forma_pago_id}`);
     if (query.tipo_venta_id) clauses.push(Prisma.sql`sv."tipo_venta_id" = ${query.tipo_venta_id}`);
     if (query.servicio) clauses.push(Prisma.sql`EXISTS (SELECT 1 FROM "contratos" fc JOIN "servicios" fs ON fs."id"=fc."servicio_id" WHERE fc."id"=p."contrato_id" AND fs."nombre"=${query.servicio})`);
-    if (query.tipo_venta) clauses.push(Prisma.sql`EXISTS (SELECT 1 FROM "tipos_venta" ft WHERE ft."id"=sv."tipo_venta_id" AND ft."nombre"=${query.tipo_venta})`);
+    if (query.tipo_venta === 'Sin tipo de venta registrado') {
+      clauses.push(Prisma.sql`sv."tipo_venta_id" IS NULL`);
+    } else if (query.tipo_venta) clauses.push(Prisma.sql`EXISTS (SELECT 1 FROM "tipos_venta" ft WHERE ft."id"=sv."tipo_venta_id" AND ft."nombre"=${query.tipo_venta})`);
     if (query.metodo_pago) clauses.push(Prisma.sql`EXISTS (SELECT 1 FROM "formas_pago" fm WHERE fm."id"=p."forma_pago_id" AND fm."nombre"=${query.metodo_pago})`);
     if (commission) clauses.push(Prisma.sql`c."id" IS NOT NULL`);
     return Prisma.join(clauses, ' AND ');

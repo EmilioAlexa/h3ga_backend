@@ -323,14 +323,21 @@ export class PagosProgramadosService {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "pagos_programados" WHERE "id" = ${id}::uuid FOR UPDATE`);
         const actual = await tx.pagos_programados.findUnique({
           where: { id },
-          select: { id: true, estado_id: true, estados_pago_programado: { select: { nombre: true } } },
+          select: { id: true, estado_id: true, monto_esperado: true, fecha_vencimiento: true,
+            estados_pago_programado: { select: { nombre: true } },
+            pagos: { select: { monto: true, estados_pago: { select: { nombre: true } } } } },
         });
         if (!actual) throw new NotFoundException('Pago programado no encontrado');
         if (actual.estados_pago_programado?.nombre === 'Cancelado') {
           throw new ConflictException('La obligación ya está cancelada');
         }
-        if (await tx.pagos.count({ where: { pago_programado_id: id } })) {
+        if (actual.pagos.length) {
           throw new ConflictException('No se puede cancelar una obligación con pagos vinculados');
+        }
+        const operational = operationalScheduledState(actual.estados_pago_programado?.nombre ?? null,
+          actual.fecha_vencimiento, scheduledPaymentBalance(actual));
+        if (operational !== 'Pendiente' && operational !== 'Vencido') {
+          throw new ConflictException('Solo puede cancelarse una obligación pendiente o vencida con saldo verificable');
         }
         const state = await tx.estados_pago_programado.findUnique({
           where: { nombre: 'Cancelado' }, select: { id: true },

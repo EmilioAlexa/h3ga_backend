@@ -155,14 +155,27 @@ function resumirSaldoProgramado(rows: ResumenContratoRow[]) {
   };
 }
 
+export function ventanaPorFinalizar(now: Date) {
+  const today = civil(new Date(now.getTime() - 5 * 60 * 60 * 1000));
+  const limit = new Date(today);
+  limit.setUTCDate(limit.getUTCDate() + 30);
+  return { today, limit };
+}
+
+export function terminoEnVentana(
+  term: Termino,
+  { today, limit }: ReturnType<typeof ventanaPorFinalizar>,
+): boolean {
+  if (term.tipo !== 'definido' || !term.fecha) return false;
+  const end = new Date(term.fecha);
+  return end >= today && end <= limit;
+}
+
 export function calcularResumenContratos(
   rows: ResumenContratoRow[],
   now = new Date(),
 ) {
-  const cancun = new Date(now.getTime() - 5 * 60 * 60 * 1000);
-  const today = civil(cancun);
-  const limit = new Date(today);
-  limit.setUTCDate(limit.getUTCDate() + 30);
+  const window = ventanaPorFinalizar(now);
   const ending = {
     cantidad: 0,
     contratos_evaluables: 0,
@@ -176,8 +189,7 @@ export function calcularResumenContratos(
     const term = terminoContractual(row);
     if (term.tipo === 'definido') {
       ending.contratos_evaluables++;
-      const end = new Date(term.fecha!);
-      if (end >= today && end <= limit) ending.cantidad++;
+      if (terminoEnVentana(term, window)) ending.cantidad++;
     } else if (term.tipo === 'indefinido') ending.indefinidos_sin_termino++;
     else if (term.tipo === 'no_aplica') ending.no_aplica++;
     else {
@@ -203,7 +215,7 @@ export function calcularResumenContratos(
     }
   }
   return {
-    fecha_corte: today.toISOString().slice(0, 10),
+    fecha_corte: window.today.toISOString().slice(0, 10),
     contratos_activos_evaluados: rows.length,
     por_finalizar: ending,
     saldo_por_cobrar_programado: resumirSaldoProgramado(rows),

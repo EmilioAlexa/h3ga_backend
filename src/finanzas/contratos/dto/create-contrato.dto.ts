@@ -106,18 +106,6 @@ export class CreateContratoDto {
   @IsDate()
   fecha_contrato: Date;
 
-  @ApiProperty({
-    description:
-      'Identificador de un estado existente del catálogo estados-contrato.',
-    minimum: 1,
-    maximum: 32767,
-  })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(32767)
-  estado_contrato_id: number;
-
   @ApiPropertyOptional({
     description: 'Cantidad de pagos indicada para el contrato.',
     minimum: 1,

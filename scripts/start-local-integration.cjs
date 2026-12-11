@@ -53,7 +53,7 @@ function verifyDatabase() {
     report.actual.schema !== target.schema ||
     Number(report.actual.port) !== target.port ||
     !['127.0.0.1', '::1'].includes(report.actual.address) ||
-    report.migrations_applied !== 38
+    report.migrations_applied !== 41
   ) {
     throw new Error('La base efectiva o el historial autorizado de migraciones de Test no coinciden');
   }
@@ -64,8 +64,8 @@ function verifyDatabase() {
 ], false);
 
 const installed =
-  report.migrations_applied === 38 &&
-  status.includes('38 migrations found') &&
+  report.migrations_applied === 41 &&
+  status.includes('41 migrations found') &&
   status.includes('Database schema is up to date!');
 
 if (!installed) {
@@ -75,7 +75,7 @@ if (!installed) {
 }
 
 console.log(
-  `PostgreSQL Test verificado; ${report.migrations_applied}/38 migraciones. Esquema al dia.`
+  `PostgreSQL Test verificado; ${report.migrations_applied}/41 migraciones. Esquema al dia.`
 );
 }
 

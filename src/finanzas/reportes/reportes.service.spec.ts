@@ -94,6 +94,13 @@ describe('ReportesFinancierosService', () => {
     expect(sql.values).toContain('Transferencia');
   });
 
+  it('filters the existing unclassified sale group including contracts without APD tracking', async () => {
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([]) };
+    const service = new ReportesFinancierosService(prisma as never);
+    await service.comisionesPorTipoVenta({ ...query, tipo_venta: 'Sin tipo de venta registrado' }, admin);
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain('sv."tipo_venta_id" IS NULL');
+  });
+
   it('denies advisors and rejects invalid date ranges', async () => {
     const service = new ReportesFinancierosService({} as never);
     await expect(service.ingresos(query, { ...admin, roles: { nombre: 'asesor' } })).rejects.toBeInstanceOf(ForbiddenException);
