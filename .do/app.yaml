@@ -1,0 +1,207 @@
+# BORRADOR: especificación de App Platform (DigitalOcean) para el despliegue de prueba.
+# NO está validado. Se valida en el primer despliegue (`doctl apps spec validate .do/app.yaml` y luego el despliegue real).
+# Puntos a confirmar ahí:
+#   - Que `preserve_path_prefix` conserve el prefijo /api (la app ya usa setGlobalPrefix('api')).
+#   - Que el job PRE_DEPLOY conserve el CLI de Prisma (`prisma` es devDependency; si el buildpack lo poda, moverlo a dependencies).
+#   - Que `prisma migrate deploy` acepte el certificado de la base gestionada (ver README: SSL de PostgreSQL de DO).
+#   - El número correcto de TRUST_PROXY (medirlo; ver README).
+# Ningún secreto va en este archivo: las variables con valor SECRET_PLACEHOLDER se cargan en el panel de DO como tipo
+# SECRET (Encrypt) o se declaran con `type: SECRET` y se completan al crear la app. Los valores <...> se reemplazan.
+name: h3ga-prueba
+region: nyc
+
+# Los tres buckets de Spaces son PRIVADOS y se crean aparte (no son componentes del app spec):
+#   - contratos de Finanzas        -> CONTRACT_S3_BUCKET
+#   - evidencias de pago (Finanzas) -> S3_BUCKET
+#   - documentos de clientes (Ruta) -> SPACES_BUCKET
+# Las claves de acceso de Spaces son SECRETAS. Pueden ser una sola clave con acceso a los tres buckets o una por bucket.
+
+databases:
+  - name: h3ga-db
+    engine: PG
+    version: "16"
+    production: false # Dev DB, solo para pruebas. Antes de datos reales: base gestionada (production: true) con respaldos.
+
+services:
+  - name: backend
+    github:
+      repo: <organizacion>/h3ga_backend
+      branch: main
+      deploy_on_push: true
+    environment_slug: node-js
+    build_command: pnpm run build:app-platform
+    run_command: pnpm run start:prod
+    http_port: 8080
+    instance_count: 1 # El limitador de solicitudes guarda sus contadores en memoria: no escalar a más de 1 instancia.
+    instance_size_slug: apps-s-1vcpu-1gb
+    envs:
+      # --- Arranque y red ---
+      - key: NODE_ENV
+        value: production
+        scope: RUN_AND_BUILD_TIME
+      - key: PORT
+        value: "8080"
+        scope: RUN_TIME
+      - key: SWAGGER_ENABLED
+        value: "false"
+        scope: RUN_TIME
+      - key: TRUST_PROXY
+        value: "1" # A MEDIR en el primer despliegue; no usar `true`.
+        scope: RUN_TIME
+      # Origen EXACTO del frontend: https, sin ruta ni "/" final. Varios separados por coma. Nunca "*".
+      - key: ALLOWED_ORIGINS
+        value: https://<dominio-del-frontend>
+        scope: RUN_TIME
+      # --- Base de datos ---
+      # build: prisma generate lee DATABASE_URL (prisma.config.ts), por eso el alcance incluye el build.
+      - key: DATABASE_URL
+        scope: RUN_AND_BUILD_TIME
+        value: ${h3ga-db.DATABASE_URL}
+      # Si el certificado de la base no lo acepta pg: NODE_EXTRA_CA_CERTS con la CA de DO o sslmode=no-verify (solo prueba).
+      # --- Autenticación (SECRETOS) ---
+      - key: JWT_SECRET
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER # mínimo 32 caracteres
+      - key: JWT_EXPIRES_IN
+        value: 1h
+        scope: RUN_TIME
+      # --- Recuperación de contraseña ---
+      # Sin RESET_CODE_SECRET y SMTP_* la app arranca, pero "olvidé mi contraseña" y "restablecer contraseña" devuelven 500.
+      # Se completan cuando exista el correo de la empresa.
+      - key: RESET_CODE_SECRET
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      - key: SMTP_HOST
+        value: <smtp-host>
+        scope: RUN_TIME
+      - key: SMTP_PORT
+        value: "587"
+        scope: RUN_TIME
+      - key: SMTP_SECURE
+        value: "false"
+        scope: RUN_TIME
+      - key: SMTP_FROM
+        value: <remitente>
+        scope: RUN_TIME
+      - key: SMTP_USER
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      - key: SMTP_PASSWORD
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      # --- Documentos de clientes (Ruta) -> bucket 3 ---
+      - key: DOCUMENT_STORAGE_PROVIDER
+        value: spaces
+        scope: RUN_TIME
+      - key: SPACES_ENDPOINT
+        value: https://nyc3.digitaloceanspaces.com
+        scope: RUN_TIME
+      - key: SPACES_REGION
+        value: nyc3
+        scope: RUN_TIME
+      - key: SPACES_BUCKET
+        value: <bucket-documentos-clientes>
+        scope: RUN_TIME
+      - key: SPACES_PREFIX
+        value: gestion-documental/
+        scope: RUN_TIME
+      - key: SPACES_KEY
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      - key: SPACES_SECRET
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      # --- Evidencias de pago (Finanzas) -> bucket 2 ---
+      - key: STORAGE_PROVIDER
+        value: s3
+        scope: RUN_TIME
+      - key: S3_ENDPOINT
+        value: https://nyc3.digitaloceanspaces.com
+        scope: RUN_TIME
+      - key: S3_REGION
+        value: nyc3
+        scope: RUN_TIME
+      - key: S3_BUCKET
+        value: <bucket-evidencias-pago>
+        scope: RUN_TIME
+      - key: S3_ACCESS_KEY
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      - key: S3_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      # --- Contratos (Finanzas) -> bucket 1 ---
+      - key: CONTRACT_STORAGE_PROVIDER
+        value: s3
+        scope: RUN_TIME
+      - key: CONTRACT_S3_ENDPOINT
+        value: https://nyc3.digitaloceanspaces.com
+        scope: RUN_TIME
+      - key: CONTRACT_S3_REGION
+        value: nyc3
+        scope: RUN_TIME
+      - key: CONTRACT_S3_BUCKET
+        value: <bucket-contratos>
+        scope: RUN_TIME
+      - key: CONTRACT_S3_ACCESS_KEY
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      - key: CONTRACT_S3_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
+        value: SECRET_PLACEHOLDER
+      # NO definir: GESTION_FRONTEND_ORIGIN, H3GA_LOCAL_INTEGRATION, FLUTTER_WEB_PORT (modos de desarrollo y pruebas).
+
+jobs:
+  - name: migrar
+    kind: PRE_DEPLOY # corre antes de cada despliegue; si falla, el despliegue no avanza
+    github:
+      repo: <organizacion>/h3ga_backend
+      branch: main
+    environment_slug: node-js
+    build_command: pnpm install --frozen-lockfile
+    run_command: pnpm run migrate:deploy
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    envs:
+      - key: DATABASE_URL
+        scope: RUN_AND_BUILD_TIME
+        value: ${h3ga-db.DATABASE_URL}
+      # SHADOW_DATABASE_URL no hace falta: `migrate deploy` no usa shadow database.
+
+static_sites:
+  - name: frontend
+    github:
+      repo: <organizacion>/<repo-del-frontend>
+      branch: main
+      deploy_on_push: true
+    environment_slug: node-js
+    build_command: pnpm install --frozen-lockfile && pnpm run generate # nuxt generate
+    output_dir: .output/public
+    envs:
+      # Se incrusta en el build: si cambia, hay que regenerar el sitio.
+      - key: NUXT_PUBLIC_API_BASE
+        value: https://<dominio>/api
+        scope: BUILD_TIME
+
+ingress:
+  rules:
+    - component:
+        name: backend
+        preserve_path_prefix: true # conserva /api: la app ya usa setGlobalPrefix('api')
+      match:
+        path:
+          prefix: /api
+    - component:
+        name: frontend
+      match:
+        path:
+          prefix: /

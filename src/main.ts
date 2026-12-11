@@ -49,6 +49,9 @@ async function bootstrap() {
     ? localIntegrationPort(process.env.PORT, 'PORT')
     : process.env.PORT ?? 3000;
   const app = await NestFactory.create(AppModule);
+  // Cierre ordenado en SIGTERM/SIGINT (reinicios y despliegues): corre onModuleDestroy (cierra Prisma y su pool) y termina
+  // las peticiones en curso antes de salir.
+  app.enableShutdownHooks();
 
   aplicarTrustProxy(app.getHttpAdapter().getInstance());
   app.setGlobalPrefix('api');
