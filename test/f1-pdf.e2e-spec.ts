@@ -76,6 +76,10 @@ describe('F1: PDF con PostgreSQL de pruebas', () => {
     expect(texto).toContain('Documento diseñado para control interno y seguimiento de clientes.');
     expect(texto).toContain('LFPDPPP'); // aviso de privacidad
     expect(texto).toContain('Los cálculos son estimados');
+    const cola = texto.replace(/\s+/g, ' ').slice(texto.replace(/\s+/g, ' ').indexOf('14. Aviso de alcance'));
+    expect(cola.indexOf('Los cálculos son estimados')).toBeLessThan(cola.indexOf('Documento diseñado'));
+    expect(cola.indexOf('LFPDPPP')).toBeLessThan(cola.indexOf('Firma del cliente')); // las firmas van al final, tras el aviso de privacidad
+    expect(cola.indexOf('Firma del cliente')).toBeLessThan(cola.indexOf('Firma del asesor'));
     expect(texto).not.toMatch(/\bnull\b|\bundefined\b|NaN/);
   });
 
