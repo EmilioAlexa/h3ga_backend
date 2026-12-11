@@ -35,6 +35,7 @@ import { ClientesPdfModule } from './clientes/clientes-pdf.module';
 import { SesionModule } from './sesion/sesion.module';
 import { ReportesModule } from './reportes/reportes.module';
 import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecciones.module';
+import { SaludModule } from './salud/salud.module';
 
 @Module({
   imports: [
@@ -69,6 +70,7 @@ import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecci
     SesionModule,
     ReportesModule,
     DiagnosticoColeccionesModule,
+    SaludModule,
   ],
   providers: [
     FormatosInstitucionalesService,
