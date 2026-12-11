@@ -7,6 +7,8 @@ import * as bcrypt from 'bcrypt';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { exigirBaseDePruebas, VARIABLE_BASE_DESECHABLE } from './guarda-base-pruebas';
+import { UsuariosRutaService } from '../src/gestion/usuarios-ruta/usuarios-ruta.service';
 
 // Usuarios y catálogos de compatibilidad con el contrato de Isaac (/api/ruta/usuarios, /api/ruta/auxiliares,
 // /api/ruta/catalogos/roles y /tipos-asesor) contra PostgreSQL de pruebas real. Cubre accesos por rol, que el administrador
@@ -27,6 +29,9 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
   const roleIds: number[] = [];
   const tipoIds: number[] = [];
   const contratoIds: string[] = [];
+  const tareaIds: string[] = [];
+  const autorizacionIds: string[] = [];
+  const desactivadosAjenos: string[] = [];
   const clienteIds: string[] = [];
   const extraIds: { servicio?: number; estado?: number } = {};
   const rolDb: Record<string, number> = {};
@@ -118,6 +123,9 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
   afterAll(async () => {
     try {
       if (!prisma) return;
+      if (desactivadosAjenos.length) await prisma.usuarios.updateMany({ where: { id: { in: desactivadosAjenos } }, data: { activo: true } });
+      await prisma.tareas_auxiliar.deleteMany({ where: { id: { in: tareaIds } } });
+      await prisma.cliente_auxiliares.deleteMany({ where: { id: { in: autorizacionIds } } });
       await prisma.contratos.deleteMany({ where: { id: { in: contratoIds } } });
       await prisma.clientes.deleteMany({ where: { id: { in: clienteIds } } });
       if (extraIds.servicio) await prisma.servicios.deleteMany({ where: { id: extraIds.servicio } });
@@ -339,25 +347,16 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
       expect(r.body).toMatchObject({ rol_id: 1, activo: true, tipo_asesor_id: tipoA, nombre: 'Mismo' });
     });
 
-    it('cambiar el rol responde 400 y no modifica nada (A4)', async () => {
+    it('rol_id que no es de Ruta (0, 4, 999) responde 400 y no modifica nada', async () => {
       const antes = await prisma.usuarios.findUniqueOrThrow({ where: { id } });
-      for (const rol_id of [2, 3, 4, 999]) {
-        await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { rol_id, nombre: 'No debe guardarse' }).expect(400);
-      }
-      const despues = await prisma.usuarios.findUniqueOrThrow({ where: { id } });
-      expect(despues).toEqual(antes);
-    });
-
-    it('desactivar responde 400 y el usuario sigue activo; reactivar a un inactivo también 400 (A4)', async () => {
-      await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { activo: false }).expect(400);
-      expect((await prisma.usuarios.findUniqueOrThrow({ where: { id } })).activo).toBe(true);
-      await pedir('patch', `/api/ruta/usuarios/${auxiliarInactivo}`, tAdmin, { activo: true }).expect(400);
-      expect((await prisma.usuarios.findUniqueOrThrow({ where: { id: auxiliarInactivo } })).activo).toBe(false);
+      for (const rol_id of [0, 4, 999]) await pedir('patch', `/api/ruta/usuarios/${id}`, tAdmin, { rol_id, nombre: 'No debe guardarse' }).expect(400);
+      expect(await prisma.usuarios.findUniqueOrThrow({ where: { id } })).toEqual(antes);
     });
 
     it('un administrador no puede desactivarse ni cambiarse el rol a sí mismo', async () => {
       await pedir('patch', `/api/ruta/usuarios/${admin}`, tAdmin, { activo: false }).expect(400);
       await pedir('patch', `/api/ruta/usuarios/${admin}`, tAdmin, { rol_id: 1 }).expect(400);
+      await pedir('patch', `/api/ruta/usuarios/${admin}`, tAdmin, { rol_id: 3, activo: true, nombre: 'Prueba' }).expect(200); // mismos valores: sí
       const fila = await prisma.usuarios.findUniqueOrThrow({ where: { id: admin }, include: { roles: true } });
       expect(fila.activo).toBe(true);
       expect(fila.roles.nombre).toBe('administrador');
@@ -473,6 +472,288 @@ describe('Usuarios de compatibilidad bajo /api/ruta con PostgreSQL de pruebas', 
     it('en el alta no aplica: se puede crear un asesor con tipo aunque ya existan asesores con contratos', async () => {
       const r = await pedir('post', '/api/ruta/usuarios', tAdmin, cuerpoAlta('tipo-alta', { tipo_asesor_id: tipoB })).expect(201);
       expect(r.body.tipo_asesor_id).toBe(tipoB);
+    });
+  });
+
+  describe('cambio de rol y de estado (A4)', () => {
+    let n = 0;
+    // Usuario propio de cada prueba, con su token. Los datos que cuelgan de él se borran en afterAll.
+    async function nuevo(nombreRol: string, extra: Record<string, unknown> = {}) {
+      const sufijo = `a4-${++n}-${randomUUID().slice(0, 4)}`;
+      const id = await usuario(nombreRol, sufijo, extra);
+      return { id, token: await jwt.signAsync({ sub: id }), correo: correo(sufijo) };
+    }
+    const cambiar = (id: string, cuerpo: object, token = tAdmin) => pedir('patch', `/api/ruta/usuarios/${id}`, token, cuerpo);
+    const fila = (id: string) => prisma.usuarios.findUniqueOrThrow({ where: { id }, include: { roles: true } });
+    async function clienteDe(asesorId: string | null, sufijo: string) {
+      const c = await prisma.clientes.create({ data: { nombre: 'Rosa', apellido_paterno: `${prefix}-a4-${sufijo}-${randomUUID().slice(0, 4)}`, asesor_id: asesorId } });
+      clienteIds.push(c.id);
+      return c.id;
+    }
+    async function contratoA4(asesorId: string, clienteId: string) {
+      if (!extraIds.servicio) {
+        extraIds.servicio = (await prisma.servicios.create({ data: { nombre: `${prefix}-servicio` } })).id;
+        extraIds.estado = (await prisma.estados_contratos.create({ data: { nombre: `${prefix}-est`.slice(0, 50), orden: 1 } })).id;
+      }
+      const c = await prisma.contratos.create({
+        data: {
+          cliente_id: clienteId,
+          servicio_id: extraIds.servicio,
+          asesor_id: asesorId,
+          folio: `${prefix}-a4-${randomUUID().slice(0, 6)}`.toUpperCase().slice(0, 50),
+          fecha_contrato: new Date('2026-12-01'),
+          estado_contrato_id: extraIds.estado!,
+        },
+      });
+      contratoIds.push(c.id);
+    }
+    const autorizar = async (clienteId: string, auxiliarId: string, activo = true) => {
+      const a = await prisma.cliente_auxiliares.create({ data: { cliente_id: clienteId, auxiliar_id: auxiliarId, autorizado_por: admin, activo } });
+      autorizacionIds.push(a.id);
+    };
+    const tarea = async (clienteId: string, auxiliarId: string, estatus: 'pendiente' | 'en_revision' | 'validada' | 'cancelada') => {
+      const t = await prisma.tareas_auxiliar.create({ data: { cliente_id: clienteId, titulo: 'T', instrucciones: 'I', asignado_por: admin, auxiliar_id: auxiliarId, estatus } });
+      tareaIds.push(t.id);
+    };
+
+    // Deja activo solo a los administradores de la prueba: el resto de la base se restaura en afterAll.
+    async function aislarAdministradores(propios: string[]) {
+      exigirBaseDePruebas(); // desactiva administradores ajenos: solo en una base de pruebas
+      const otros = await prisma.usuarios.findMany({ where: { activo: true, roles: { nombre: 'administrador' }, id: { notIn: propios } }, select: { id: true } });
+      desactivadosAjenos.push(...otros.map((o) => o.id));
+      await prisma.usuarios.updateMany({ where: { id: { in: otros.map((o) => o.id) } }, data: { activo: false } });
+    }
+    async function restaurarAjenos() {
+      await prisma.usuarios.updateMany({ where: { id: { in: desactivadosAjenos } }, data: { activo: true } });
+      desactivadosAjenos.length = 0;
+    }
+
+    describe('cambio de rol', () => {
+      it('un asesor sin clientes ni contratos pasa a auxiliar: rol traducido, tipo_asesor_id en NULL y respuesta con ids de Ruta', async () => {
+        const u = await nuevo('asesor', { tipo_asesor_id: tipoA });
+        const r = await cambiar(u.id, { rol_id: 2 }).expect(200);
+        expect(r.body).toMatchObject({ id: u.id, rol_id: 2, tipo_asesor_id: null, activo: true });
+        expect(Object.keys(r.body).sort()).toEqual(CAMPOS_USUARIO);
+        const f = await fila(u.id);
+        expect(f.roles.nombre).toBe('auxiliar administrativo');
+        expect(f.tipo_asesor_id).toBeNull();
+      });
+
+      it('de auxiliar a asesor (con tipo en el mismo cuerpo) y de asesor a administrador; el rol rige en la siguiente petición', async () => {
+        const u = await nuevo('auxiliar administrativo');
+        await pedir('get', '/api/ruta/auxiliares', u.token).expect(403);
+        const r = await cambiar(u.id, { rol_id: 1, tipo_asesor_id: tipoB }).expect(200);
+        expect(r.body).toMatchObject({ rol_id: 1, tipo_asesor_id: tipoB });
+        await pedir('get', '/api/ruta/auxiliares', u.token).expect(200); // ya es asesor
+        await pedir('get', '/api/ruta/usuarios', u.token).expect(403);
+        await cambiar(u.id, { rol_id: 3 }).expect(200);
+        expect((await fila(u.id)).tipo_asesor_id).toBeNull();
+        await pedir('get', '/api/ruta/usuarios', u.token).expect(200); // ya es administrador
+      });
+
+      it('al salir de asesor, un tipo_asesor_id con valor en el mismo cuerpo es 400 y no cambia nada', async () => {
+        const u = await nuevo('asesor', { tipo_asesor_id: tipoA });
+        await cambiar(u.id, { rol_id: 2, tipo_asesor_id: tipoB }).expect(400);
+        const f = await fila(u.id);
+        expect([f.roles.nombre, f.tipo_asesor_id]).toEqual(['asesor', tipoA]);
+      });
+
+      it('asesor con clientes: 409 y no cambia rol ni tipo; el cliente conserva su asesor', async () => {
+        const u = await nuevo('asesor', { tipo_asesor_id: tipoA });
+        const cliente = await clienteDe(u.id, 'cli');
+        const r = await cambiar(u.id, { rol_id: 2 }).expect(409);
+        expect(r.body.message).toMatch(/clientes o contratos/);
+        const f = await fila(u.id);
+        expect([f.roles.nombre, f.tipo_asesor_id]).toEqual(['asesor', tipoA]);
+        expect((await prisma.clientes.findUniqueOrThrow({ where: { id: cliente } })).asesor_id).toBe(u.id);
+      });
+
+      it('asesor con contratos (aunque el cliente sea de otro asesor): 409', async () => {
+        const u = await nuevo('asesor');
+        const otro = await nuevo('asesor');
+        await contratoA4(u.id, await clienteDe(otro.id, 'ctr'));
+        await cambiar(u.id, { rol_id: 3 }).expect(409);
+        expect((await fila(u.id)).roles.nombre).toBe('asesor');
+      });
+
+      it('auxiliar con autorizaciones activas: 409; con la autorización inactiva ya se permite', async () => {
+        const u = await nuevo('auxiliar administrativo');
+        await autorizar(await clienteDe(null, 'aut-act'), u.id);
+        const r = await cambiar(u.id, { rol_id: 1 }).expect(409);
+        expect(r.body.message).toMatch(/autorizaciones activas o tareas abiertas/);
+        expect((await fila(u.id)).roles.nombre).toBe('auxiliar administrativo');
+        await prisma.cliente_auxiliares.updateMany({ where: { auxiliar_id: u.id }, data: { activo: false } });
+        await cambiar(u.id, { rol_id: 1 }).expect(200);
+      });
+
+      it('auxiliar con tareas abiertas: 409 (pendiente y en revisión); con tareas validadas o canceladas se permite', async () => {
+        const u = await nuevo('auxiliar administrativo');
+        const cliente = await clienteDe(null, 'tarea');
+        await tarea(cliente, u.id, 'pendiente');
+        await cambiar(u.id, { rol_id: 3 }).expect(409);
+        await prisma.tareas_auxiliar.updateMany({ where: { auxiliar_id: u.id }, data: { estatus: 'en_revision' } });
+        await cambiar(u.id, { rol_id: 3 }).expect(409);
+        await prisma.tareas_auxiliar.updateMany({ where: { auxiliar_id: u.id }, data: { estatus: 'validada' } });
+        await tarea(cliente, u.id, 'cancelada');
+        await cambiar(u.id, { rol_id: 3 }).expect(200);
+        expect((await fila(u.id)).roles.nombre).toBe('administrador');
+      });
+
+      it('el administrador financiero no se asigna (rol_id 4, 5 y 999 son 400) ni se toca: rol y estado dan 404 y no cambia', async () => {
+        const u = await nuevo('asesor');
+        for (const rol_id of [4, 5, 999]) await cambiar(u.id, { rol_id }).expect(400);
+        expect((await fila(u.id)).roles.nombre).toBe('asesor');
+        const antes = await prisma.usuarios.findUniqueOrThrow({ where: { id: financiero } });
+        for (const cuerpo of [{ activo: false }, { rol_id: 1 }, { rol_id: 3, activo: false }]) await cambiar(financiero, cuerpo).expect(404);
+        expect(await prisma.usuarios.findUniqueOrThrow({ where: { id: financiero } })).toEqual(antes);
+      });
+    });
+
+    describe('desactivar y reactivar', () => {
+      it('asesor con clientes y contratos y auxiliar con autorizaciones y tareas: se desactivan (200) y no se toca nada de lo suyo', async () => {
+        const ase = await nuevo('asesor');
+        const cliente = await clienteDe(ase.id, 'des');
+        await contratoA4(ase.id, cliente);
+        const aux = await nuevo('auxiliar administrativo');
+        await autorizar(cliente, aux.id);
+        await tarea(cliente, aux.id, 'pendiente');
+        expect((await cambiar(ase.id, { activo: false }).expect(200)).body.activo).toBe(false);
+        expect((await cambiar(aux.id, { activo: false }).expect(200)).body.activo).toBe(false);
+        expect((await prisma.clientes.findUniqueOrThrow({ where: { id: cliente } })).asesor_id).toBe(ase.id);
+        expect(await prisma.contratos.count({ where: { asesor_id: ase.id } })).toBe(1);
+        expect(await prisma.cliente_auxiliares.count({ where: { auxiliar_id: aux.id, activo: true } })).toBe(1);
+        expect(await prisma.tareas_auxiliar.count({ where: { auxiliar_id: aux.id, estatus: 'pendiente' } })).toBe(1);
+        // desactivar a quien ya está inactivo no falla
+        await cambiar(ase.id, { activo: false }).expect(200);
+      });
+
+      it('el token del desactivado da 401 al instante en /api/clientes y en /api/ruta/...; el login también; reactivar le devuelve el acceso', async () => {
+        const u = await nuevo('asesor');
+        await pedir('get', '/api/clientes', u.token).expect(200);
+        await pedir('get', '/api/ruta/catalogos/roles', u.token).expect(200);
+
+        await cambiar(u.id, { activo: false }).expect(200);
+        await pedir('get', '/api/clientes', u.token).expect(401);
+        await pedir('get', '/api/ruta/catalogos/roles', u.token).expect(401);
+        await pedir('get', '/api/ruta/auxiliares', u.token).expect(401);
+        for (const ruta of ['/api/auth/login', '/api/ruta/auth/login']) {
+          await request(server()).post(ruta).send({ correo_electronico: u.correo, contrasena: CLAVE }).expect(401);
+        }
+
+        await cambiar(u.id, { activo: true }).expect(200);
+        await pedir('get', '/api/clientes', u.token).expect(200); // el mismo token de antes
+        await pedir('get', '/api/ruta/catalogos/roles', u.token).expect(200);
+        for (const ruta of ['/api/auth/login', '/api/ruta/auth/login']) {
+          expect([200, 201]).toContain((await request(server()).post(ruta).send({ correo_electronico: u.correo, contrasena: CLAVE })).status);
+        }
+      });
+
+      it('un administrador desactivado por otro pierde el acceso a /api/ruta/usuarios al instante', async () => {
+        const otroAdmin = await nuevo('administrador');
+        await pedir('get', '/api/ruta/usuarios', otroAdmin.token).expect(200);
+        await cambiar(otroAdmin.id, { activo: false }).expect(200); // hay al menos otro administrador activo: el del token
+        await pedir('get', '/api/ruta/usuarios', otroAdmin.token).expect(401);
+        await cambiar(otroAdmin.id, { activo: true }).expect(200);
+        await pedir('get', '/api/ruta/usuarios', otroAdmin.token).expect(200);
+      });
+
+      it('aparece en los filtros activo=false y activo=true según su estado', async () => {
+        const u = await nuevo('auxiliar administrativo');
+        await cambiar(u.id, { activo: false }).expect(200);
+        const ids = async (q: string) => ((await pedir('get', `/api/ruta/usuarios?activo=${q}`, tAdmin).expect(200)).body as { id: string }[]).map((x) => x.id);
+        expect(await ids('false')).toContain(u.id);
+        expect(await ids('true')).not.toContain(u.id);
+        await cambiar(u.id, { activo: true }).expect(200);
+        expect(await ids('true')).toContain(u.id);
+      });
+    });
+
+    describe('protección de administradores', () => {
+      afterEach(restaurarAjenos);
+
+      describe('candado de la base de pruebas', () => {
+        const con = (url?: string, extra: Record<string, string> = {}) => ({ ...(url ? { DATABASE_URL: url } : {}), ...extra }) as NodeJS.ProcessEnv;
+        it('acepta una base con "test" o "e2e" en el nombre, o la variable explícita', () => {
+          for (const u of ['postgresql://u:p@localhost:5433/h3ga_finanzas_test?schema=public', 'postgresql://u@localhost/h3ga_E2E', 'postgresql://u@localhost/TESTING']) {
+            expect(() => exigirBaseDePruebas(con(u))).not.toThrow();
+          }
+          expect(() => exigirBaseDePruebas(con('postgresql://u@localhost/h3ga_finanzas', { [VARIABLE_BASE_DESECHABLE]: '1' }))).not.toThrow();
+        });
+
+        it('rechaza con mensaje claro cualquier otra base, la variable en otro valor, y una URL ausente o inválida', () => {
+          for (const e of [
+            con('postgresql://u:p@localhost:5432/h3ga_finanzas'),
+            con('postgresql://u@localhost/h3ga_dev?schema=test'), // "test" fuera del nombre de la base no cuenta
+            con('postgresql://u@localhost/h3ga_finanzas', { [VARIABLE_BASE_DESECHABLE]: '0' }),
+            con(),
+            con('esto no es una url'),
+          ]) {
+            expect(() => exigirBaseDePruebas(e)).toThrow(/Prueba destructiva rechazada.*"test" ni "e2e".*H3GA_E2E_BASE_DESECHABLE=1/s);
+          }
+        });
+
+        it('aislarAdministradores se niega antes de tocar a nadie si la base no es de pruebas', async () => {
+          const url = process.env.DATABASE_URL;
+          const antes = await prisma.usuarios.count({ where: { activo: true, roles: { nombre: 'administrador' } } });
+          process.env.DATABASE_URL = 'postgresql://u:p@localhost:5433/h3ga_finanzas';
+          try {
+            await expect(aislarAdministradores([])).rejects.toThrow(/Prueba destructiva rechazada/);
+          } finally {
+            process.env.DATABASE_URL = url;
+          }
+          expect(desactivadosAjenos).toHaveLength(0);
+          expect(await prisma.usuarios.count({ where: { activo: true, roles: { nombre: 'administrador' } } })).toBe(antes);
+        });
+      });
+
+      it('propio usuario: no puede desactivarse (400) ni cambiarse el rol (400), ni siquiera siendo el único administrador', async () => {
+        const solo = await nuevo('administrador');
+        await aislarAdministradores([solo.id]);
+        await cambiar(solo.id, { activo: false }, solo.token).expect(400);
+        await cambiar(solo.id, { rol_id: 1 }, solo.token).expect(400);
+        expect(await fila(solo.id)).toMatchObject({ activo: true, roles: { nombre: 'administrador' } });
+      });
+
+      it('con otro administrador activo se puede desactivar o cambiar de rol a un administrador', async () => {
+        const a = await nuevo('administrador');
+        const b = await nuevo('administrador');
+        await cambiar(b.id, { activo: false }, a.token).expect(200);
+        await cambiar(b.id, { activo: true }, a.token).expect(200);
+        await cambiar(b.id, { rol_id: 2 }, a.token).expect(200);
+        expect((await fila(b.id)).roles.nombre).toBe('auxiliar administrativo');
+      });
+
+      it('último administrador activo: 409 al desactivarlo y al quitarle el rol (el servicio, con un actor que ya no cuenta), sin cambios', async () => {
+        const servicio = app.get(UsuariosRutaService);
+        const ultimo = await nuevo('administrador');
+        await aislarAdministradores([ultimo.id]);
+        const fantasma = randomUUID();
+        await expect(servicio.actualizar(ultimo.id, { activo: false }, fantasma)).rejects.toMatchObject({ status: 409 });
+        await expect(servicio.actualizar(ultimo.id, { rol_id: 1 }, fantasma)).rejects.toMatchObject({ status: 409 });
+        expect(await fila(ultimo.id)).toMatchObject({ activo: true, roles: { nombre: 'administrador' } });
+        // un administrador inactivo no cuenta como activo, pero sí se puede reactivar
+        await prisma.usuarios.update({ where: { id: ultimo.id }, data: { activo: false } });
+        await expect(servicio.actualizar(ultimo.id, { activo: true }, fantasma)).resolves.toMatchObject({ activo: true });
+      });
+
+      it('carrera: dos administradores se desactivan a la vez (o se cambian el rol): nunca quedan cero activos', async () => {
+        const a = await nuevo('administrador');
+        const b = await nuevo('administrador');
+        await aislarAdministradores([a.id, b.id]);
+        const activos = () => prisma.usuarios.count({ where: { id: { in: [a.id, b.id] }, activo: true, roles: { nombre: 'administrador' } } });
+        const estados: number[] = [];
+        for (let ronda = 0; ronda < 12; ronda++) {
+          const cuerpo = ronda % 2 === 0 ? { activo: false } : { rol_id: 1 };
+          const [ra, rb] = await Promise.all([cambiar(b.id, cuerpo, a.token), cambiar(a.id, cuerpo, b.token)]);
+          const codigos = [ra.status, rb.status].sort();
+          estados.push(...codigos);
+          expect(codigos[0]).toBe(200); // uno gana
+          expect([401, 403, 409]).toContain(codigos[1]); // el otro: 409 (último administrador), o 401 / 403 si ya perdió el acceso o el rol antes de entrar
+          expect(await activos()).toBe(1);
+          await prisma.usuarios.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { activo: true, rol_id: rolDb['administrador'] } });
+        }
+        expect(estados.filter((c) => c === 200)).toHaveLength(12);
+      });
     });
   });
 

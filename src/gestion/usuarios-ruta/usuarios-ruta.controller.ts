@@ -12,6 +12,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { Roles } from '../../roles/decorators/roles.decorator';
 import { RolesGuard } from '../../roles/guards/roles.guard';
@@ -29,8 +30,8 @@ import { UsuariosRutaService } from './usuarios-ruta.service';
 
 // Usuarios y catálogos con el contrato de Isaac (usuarios-roles) bajo /api/ruta, para que su pantalla de usuarios funcione sin
 // tocar /api/usuarios (de Emilio). Ruta solo gestiona asesor, auxiliar y administrador (supervisor): los usuarios con rol
-// administrador financiero no se listan, consultan, crean ni editan. En esta entrega no hay cambio de rol ni activar o
-// desactivar usuarios (A4, a la espera del aviso a Gael).
+// administrador financiero no se listan, consultan, crean ni editan. PATCH /usuarios/:id también cambia el rol y el estado
+// (activo) con las reglas de protección de A4 (ver UsuariosRutaService.actualizar).
 @Controller('ruta')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiTags('Gestión — Usuarios de Ruta')
@@ -72,16 +73,26 @@ export class UsuariosRutaController {
   @Patch('usuarios/:usuarioId')
   @Roles('administrador')
   @ApiOperation({
-    summary: 'Editar los datos de un usuario de Ruta',
-    description: 'Nombre, apellidos, correo y tipo de asesor. rol_id y activo solo se aceptan con el valor actual; cambiarlos responde 400 (todavía no habilitado).',
+    summary: 'Editar un usuario de Ruta, cambiarle el rol o activarlo y desactivarlo',
+    description:
+      'Nombre, apellidos, correo, tipo de asesor, rol_id (id de Ruta: 1 asesor, 2 auxiliar, 3 supervisor) y activo. No se puede cambiar el propio rol ni el propio estado (400) ' +
+      'ni dejar al sistema sin administradores activos (409). Desactivar o reactivar siempre se permite y no toca clientes, autorizaciones ni tareas; el token de un desactivado ' +
+      'deja de servir en la siguiente petición. Cambiar el rol es 409 si el asesor tiene clientes o contratos, o si el auxiliar tiene autorizaciones activas o tareas abiertas; al ' +
+      'salir de asesor, tipo_asesor_id pasa a null.',
   })
   @ApiOkResponse({ type: UsuarioRutaRespuesta })
-  @ApiBadRequestResponse({ description: 'Sin campos, datos inválidos o intento de cambiar rol o estado.' })
+  @ApiBadRequestResponse({ description: 'Sin campos, datos inválidos, rol_id que no existe en Ruta o intento de cambiar el propio rol o estado.' })
   @ApiForbiddenResponse({ description: 'Solo el administrador (supervisor).' })
   @ApiNotFoundResponse({ description: 'No existe o no es un usuario de Ruta.' })
-  @ApiConflictResponse({ description: 'Ya existe otro usuario con ese correo.' })
-  actualizar(@Param('usuarioId', ParseUUIDPipe) usuarioId: string, @Body() dto: ActualizarUsuarioRutaDto): Promise<UsuarioRutaRespuesta> {
-    return this.service.actualizar(usuarioId, dto);
+  @ApiConflictResponse({
+    description: 'Correo repetido, tipo de asesor con contratos, último administrador activo o cambio de rol de un asesor o auxiliar con datos asociados.',
+  })
+  actualizar(
+    @Param('usuarioId', ParseUUIDPipe) usuarioId: string,
+    @Body() dto: ActualizarUsuarioRutaDto,
+    @CurrentUser() actor: { id: string },
+  ): Promise<UsuarioRutaRespuesta> {
+    return this.service.actualizar(usuarioId, dto, actor.id);
   }
 
   @Patch('usuarios/:usuarioId/contrasena')
