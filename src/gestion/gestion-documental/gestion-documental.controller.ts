@@ -73,12 +73,12 @@ export class GestionDocumentalController {
   @ApiPayloadTooLargeResponse({ description: 'Máximo 10 MiB.' })
   cargarDocumento(@Param('clienteId', ParseUUIDPipe) clienteId: string, @Body() dto: CargarDocumentoDto, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUserDecorator() user: CurrentUser) { return this.service.cargarDocumento(clienteId, dto, file, user); }
 
-  @Patch('documentos/:documentoId') @Roles('asesor', 'auxiliar administrativo')
+  @Patch('documentos/:documentoId') @Roles('asesor')
   @ApiOperation({ summary: 'Metadatos de documentos no confirmados ni referenciados; no reemplaza archivos' })
   @ApiOkResponse({ description: 'Metadatos actualizados; solo observaciones y numero_referencia.' })
   actualizarMetadatos(@Param('documentoId', ParseUUIDPipe) id: string, @Body() dto: MetadatosDocumentoDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.actualizarMetadatos(id, dto, user); }
 
-  @Delete('documentos/:documentoId') @Roles('asesor', 'auxiliar administrativo') @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete('documentos/:documentoId') @Roles('asesor') @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Eliminar documento no confirmado ni referenciado del expediente propio', description: 'El registro se elimina en PostgreSQL. El archivo se conserva para conciliación por posibles referencias concurrentes.' })
   @ApiNoContentResponse({ description: 'Registro eliminado; archivo conservado para conciliación.' })
   @ApiServiceUnavailableResponse({ description: 'No se pudo confirmar el resultado de la operación; requiere conciliación.' })
