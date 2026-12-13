@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseBoolPipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiConsumes, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -42,7 +42,13 @@ export class ComisionesController {
 
   @Get('receptores-dispersion')
   @Roles('administrador', 'administrador financiero')
-  listReceivers(@Query('concepto_id', new ParseIntPipe({ optional: true })) conceptId: number | undefined, @CurrentUser() user: UsuarioAutenticado) { return this.service.listReceptores(conceptId, user); }
+  listReceivers(
+    @Query('concepto_id', new ParseIntPipe({ optional: true })) conceptId: number | undefined,
+    @Query('incluir_inactivos', new ParseBoolPipe({ optional: true })) includeInactive: boolean | undefined,
+    @CurrentUser() user: UsuarioAutenticado,
+  ) {
+    return this.service.listReceptores(conceptId, user, includeInactive);
+  }
 
   @Patch('receptores-dispersion/:id/desactivar')
   @Roles('administrador', 'administrador financiero')

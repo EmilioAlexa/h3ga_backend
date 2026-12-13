@@ -93,6 +93,8 @@ const paymentSelect = {
       monto_base: true,
       monto_comision: true,
       valor_aplicado: true,
+      tipo_calculo: true,
+      dispersiones_comision: { select: { confirmado_en: true } },
       receptor_nombre_snapshot: true,
       estado_id: true,
       concepto_id: true,

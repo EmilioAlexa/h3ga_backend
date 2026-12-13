@@ -49,9 +49,9 @@ export class ComisionesService {
     } catch (error) { this.handlePrismaError(error); }
   }
 
-  async listReceptores(conceptoId: number | undefined, user: UsuarioAutenticado) {
+  async listReceptores(conceptoId: number | undefined, user: UsuarioAutenticado, includeInactive = false) {
     this.ensureAdmin(user);
-    return this.prisma.receptores_dispersion.findMany({ where: { activo: true, ...(conceptoId ? { concepto_id: conceptoId } : {}) }, include: { conceptos_dispersion: true, usuarios_receptor: { select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true } } }, orderBy: [{ concepto_id: 'asc' }, { nombre_externo: 'asc' }] });
+    return this.prisma.receptores_dispersion.findMany({ where: { ...(includeInactive ? {} : { activo: true }), ...(conceptoId ? { concepto_id: conceptoId } : {}) }, include: { conceptos_dispersion: true, usuarios_receptor: { select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true } } }, orderBy: [{ concepto_id: 'asc' }, { nombre_externo: 'asc' }] });
   }
 
   async saveConfiguracion(contratoId: string, dto: SaveConfiguracionDispersionDto, user: UsuarioAutenticado) {
@@ -149,7 +149,23 @@ export class ComisionesService {
       tipo_calculo: true, valor_aplicado: true,
       conceptos_dispersion: true, estados_comisiones: true,
       historial_estados_comisiones: { orderBy: { fecha_cambio: 'asc' }, select: { cambiado_por: true, fecha_cambio: true, comentario: true } },
-      pagos: { select: { id: true, fecha_pago: true, contratos: { select: { id: true, folio: true, asesor_id: true } } } },
+      pagos: { select: {
+        id: true, fecha_pago: true, folio_recibo: true, referencia_pago: true,
+        formas_pago: { select: { nombre: true } },
+        pagos_programados: { select: { numero_pago: true } },
+        historial_estados_pago: {
+          where: { estados_pago_historial_estados_pago_estado_nuevo_idToestados_pago: { nombre: 'Validado' } },
+          orderBy: [{ fecha_cambio: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { fecha_cambio: true },
+        },
+        contratos: { select: {
+          id: true, folio: true, asesor_id: true,
+          clientes: { select: { nombre: true, apellido_paterno: true, apellido_materno: true } },
+          servicios: { select: { nombre: true, codigo_folio: true } },
+          usuarios: { select: { nombre: true, apellido_paterno: true, apellido_materno: true } },
+        } },
+      } },
     } }), this.prisma.comisiones.count({ where })]);
     return { data, page: query.page, limit: query.limit, total };
   }
