@@ -1,11 +1,17 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
-import { textoDePdf } from '../../../../test/texto-de-pdf';
+import { textoDePdf, textosPorPagina } from '../../../../test/texto-de-pdf';
 import { cargarDatosF1, DatosF1, faltantesF1, plano } from './f1-datos';
 import { dibujarF1 } from './f1-dibujo';
 import { F1PdfService, nombreArchivoF1, SIN_DIAGNOSTICO } from './f1-pdf.service';
 
-jest.setTimeout(60_000);
+jest.setTimeout(120_000);
+// La sección 14 no se dibuja como tabla: se espía `tabla` para ver qué filas recibe.
+const tablasDibujadas: { texto?: string }[][][] = [];
+jest.mock('../../clientes/pdf/pdf-base', () => {
+  const real = jest.requireActual('../../clientes/pdf/pdf-base');
+  return { ...real, tabla: (...a: unknown[]) => { tablasDibujadas.push(a[2] as never); return real.tabla(...a); } };
+});
 const CLIENTE = '44444444-4444-4444-8444-444444444444';
 const usuario = (nombre?: string) => ({ id: '11111111-1111-4111-8111-111111111111', roles: nombre ? { nombre } : null });
 
@@ -117,6 +123,50 @@ describe('dibujarF1', () => {
     expect(texto).toMatch(/Hijos con discapacidad\s*1/);
     expect(texto).toContain('Cotizar como persona trabajadora independiente por 12 meses.');
   });
+  describe('ajustes de diseño del PDF', () => {
+    const AVISOS = ['El presente formato es una herramienta de diagnóstico y planeación.', 'Documento diseñado para control interno y seguimiento de clientes.', 'Protección De Datos Personales (Aviso De Privacidad)'];
+    const norm = (t: string) => t.replace(/\s+/g, ' ');
+    const mas = (i: number) => {
+      const d = completos();
+      d.periodos = Array.from({ length: i }, (_v, k) => ({ id: `p${k}`, periodo_reclamado: `${2000 + k}`, nombre_patron: 'Patrón SA', semanas_esperadas: 10, semanas_reconocidas: 5, evidencia_disponible: 'Recibos', accion_sugerida: 'Aclarar', estatus: 'pendiente' })) as unknown as DatosF1['periodos'];
+      d.plan = Array.from({ length: (i * 7) % 40 }, (_v, k) => ({ id: `a${k}`, accion: `Acción ${k}`, fecha_objetivo: '2027-03-15', estatus: 'hecho', observaciones: null })) as unknown as DatosF1['plan'];
+      return d;
+    };
+
+    it('la sección 14 son tres párrafos y dos firmas, sin tabla ni recuadros', async () => {
+      tablasDibujadas.length = 0;
+      const texto = norm(await textoDePdf(await dibujarF1(completos())));
+      const cola = texto.slice(texto.indexOf('14. Aviso de alcance del análisis'));
+      const posiciones = AVISOS.map((a) => cola.indexOf(a));
+      expect(posiciones.every((p) => p > 0)).toBe(true);
+      expect([...posiciones].sort((a, b) => a - b)).toEqual(posiciones); // el orden de siempre
+      expect(cola).toContain('https://h3ga.vercel.app/.');
+      expect(cola.indexOf('Firma del cliente')).toBeGreaterThan(posiciones[2]);
+      expect(cola.indexOf('Firma del asesor')).toBeGreaterThan(cola.indexOf('Firma del cliente')); // cliente a la izquierda, asesor a la derecha
+      const enTabla = tablasDibujadas.flat(2).map((c) => c.texto ?? '').filter((t) => /Firma del|Documento diseñado|Aviso De Privacidad|herramienta de diagnóstico/.test(t));
+      expect(enTabla).toEqual([]);
+    });
+
+    it('los encabezados «Esperadas» y «Reconocidas» no se parten', async () => {
+      const texto = await textoDePdf(await dibujarF1(completos()));
+      expect(texto).toMatch(/Esperadas\s*Reconocidas/);
+    });
+
+    it('en cualquier posición: el aviso de privacidad y las firmas van en la misma página y el comparativo no se parte', async () => {
+      for (let i = 0; i <= 44; i++) {
+        const paginas = await textosPorPagina(await dibujarF1(mas(i)));
+        const de = (s: string) => paginas.findIndex((p) => norm(p).includes(s));
+        const firmas = de('Firma del cliente');
+        expect(de('Firma del asesor')).toBe(firmas);
+        expect(de('LFPDPPP')).toBe(firmas);
+        expect(norm(paginas[firmas])).not.toMatch(/^\s*Firma/);
+        expect(de('Beneficio acumulado a 15 años')).toBe(de('Comparativo de escenarios'));
+        expect(de('Inversión total ÷ incremento')).toBe(de('Comparativo de escenarios'));
+        expect(de('Conclusión financiera')).toBe(de('Comparativo de escenarios'));
+      }
+    });
+  });
+
   it('con datos vacíos imprime guiones y «Sin registros» en vez de «null» o «undefined»', async () => {
     const d = completos();
     d.periodos = [{ periodo_reclamado: null, nombre_patron: null, semanas_esperadas: null, semanas_reconocidas: null, evidencia_disponible: null, accion_sugerida: null, estatus: 'pendiente' }] as unknown as DatosF1['periodos'];

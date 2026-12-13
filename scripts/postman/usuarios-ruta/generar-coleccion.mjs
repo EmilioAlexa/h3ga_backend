@@ -8,9 +8,11 @@
 // GET/POST /usuarios, GET/PATCH /usuarios/:usuarioId, PATCH /usuarios/:usuarioId/contrasena, GET /auxiliares,
 // GET /catalogos/roles y GET /catalogos/tipos-asesor (asesor, auxiliar y supervisor). El supervisor de Isaac es el
 // administrador de este repo. Para obtener los tokens se agregan 4 logins con POST /auth/login (el login de Emilio y de
-// Finanzas, que no cambia); no se usa /ruta/auth/login para que esta colección no dependa de ese PR. Nuevas: el administrador
+// Finanzas, que no cambia); /ruta/auth/login solo se usa para comprobar que el desactivado no entra y el reactivado sí. Nuevas: el administrador
 // financiero recibe 403 en todas las rutas, y un flujo funcional (alta, lectura, edición, 409, contraseña, y que el administrador
-// financiero ni se liste ni se pueda tocar). Los usuarios que crea la colección usan correos usrnewman-*@example.test: se
+// financiero ni se liste ni se pueda tocar), y el flujo de A4: desactivar un usuario, su token vigente da 401 al instante en
+// /api/clientes y en /api/ruta/..., reactivar le devuelve el acceso, cambio de rol (409 si el asesor tiene clientes o el auxiliar
+// una autorización activa) y que nadie pueda cambiarse el rol o el estado a sí mismo. Los usuarios que crea la colección usan correos usrnewman-*@example.test: se
 // borran con la consulta del README antes de limpiar la semilla.
 //
 // Los datos y las credenciales de la corrida los siembra `scripts/postman/avisos/sembrar.mjs`. El ThrottlerGuard limita el
@@ -112,11 +114,13 @@ const funcional = [
     estado(200), forma,
     "pm.test('nombre actualizado', () => pm.expect(pm.response.json().nombre).to.eql('Cambiado'));",
   ], '{"nombre":"Cambiado","rol_id":1,"activo":true}'),
-  peticion('[funcional] PATCH /ruta/usuarios/:id con otro rol_id: 400 (el cambio de rol no está habilitado)', 'PATCH', '/ruta/usuarios/{{idNuevo}}', 'tokenSupervisor', [estado(400)], '{"rol_id":3}'),
-  peticion('[funcional] PATCH /ruta/usuarios/:id con activo=false: 400 (desactivar no está habilitado)', 'PATCH', '/ruta/usuarios/{{idNuevo}}', 'tokenSupervisor', [estado(400)], '{"activo":false}'),
+  peticion('[funcional] PATCH /ruta/usuarios/:id con rol_id 4 (no es de Ruta): 400 y no cambia', 'PATCH', '/ruta/usuarios/{{idNuevo}}', 'tokenSupervisor', [estado(400)], '{"rol_id":4,"nombre":"No debe guardarse"}'),
   peticion('[funcional] PATCH /ruta/usuarios/:id del administrador financiero: 404', 'PATCH', '/ruta/usuarios/{{idFinanciero}}', 'tokenSupervisor', [estado(404)], '{"nombre":"Intruso"}'),
   peticion('[funcional] PATCH /ruta/usuarios/:id/contrasena: 204', 'PATCH', '/ruta/usuarios/{{idNuevo}}/contrasena', 'tokenSupervisor', [estado(204)], '{"contrasena":"Newman-Clave-2"}'),
-  peticion('[funcional] POST /auth/login con la contraseña nueva: 201', 'POST', '/auth/login', null, [estado(201)], '{"correo_electronico":"{{correoNuevo}}","contrasena":"Newman-Clave-2"}'),
+  peticion('[funcional] POST /auth/login con la contraseña nueva: 201 (guarda el token del usuario nuevo)', 'POST', '/auth/login', null, [
+    estado(201),
+    "pm.collectionVariables.set('tokenNuevo', pm.response.json().access_token);",
+  ], '{"correo_electronico":"{{correoNuevo}}","contrasena":"Newman-Clave-2"}'),
   peticion('[funcional] PATCH /ruta/usuarios/:id/contrasena del administrador financiero: 404', 'PATCH', '/ruta/usuarios/{{idFinanciero}}/contrasena', 'tokenSupervisor', [estado(404)], '{"contrasena":"Newman-Clave-2"}'),
   peticion('[funcional] GET /ruta/auxiliares (asesor): solo auxiliares y sin datos de acceso', 'GET', '/ruta/auxiliares', 'tokenAsesor1', [
     estado(200),
@@ -130,11 +134,60 @@ const funcional = [
   ]),
 ];
 
+// A4: desactivar, token, reactivar, cambio de rol y protecciones. Usa al usuario creado arriba (idNuevo, asesor sin clientes) y,
+// para el 409, al asesor 1 y al auxiliar sembrados (con clientes y con una autorización activa); estos últimos no se modifican.
+const A4 = '[A4] ';
+const claveNueva = '{"correo_electronico":"{{correoNuevo}}","contrasena":"Newman-Clave-2"}';
+const rolDe = (variable, rol) => [estado(200), `pm.test('rol_id ${rol}', () => pm.expect(pm.response.json().rol_id).to.eql(${rol}));`, `pm.test('sigue ${variable}', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('${variable}')));`];
+const accesoNuevo = (ruta, codigo, etiqueta) => peticion(`${A4}GET ${ruta} con el token del usuario nuevo: ${codigo} ${etiqueta}`, 'GET', ruta, 'tokenNuevo', [estado(codigo)]);
+const flujoA4 = [
+  accesoNuevo('/clientes', 200, '(activo)'),
+  accesoNuevo('/ruta/catalogos/roles', 200, '(activo)'),
+  peticion(`${A4}PATCH /ruta/usuarios/:id con activo=false: 200 y desactiva`, 'PATCH', '/ruta/usuarios/{{idNuevo}}', 'tokenSupervisor', [
+    estado(200), forma, "pm.test('activo=false', () => pm.expect(pm.response.json().activo).to.eql(false));",
+  ], '{"activo":false}'),
+  accesoNuevo('/clientes', 401, 'al instante (token vigente de un desactivado, ruta /api/clientes)'),
+  accesoNuevo('/ruta/catalogos/roles', 401, 'al instante (ruta /api/ruta/...)'),
+  accesoNuevo('/ruta/usuarios', 401, 'al instante (ruta /api/ruta/usuarios)'),
+  peticion(`${A4}POST /auth/login del desactivado: 401`, 'POST', '/auth/login', null, [estado(401)], claveNueva),
+  peticion(`${A4}POST /ruta/auth/login del desactivado: 401`, 'POST', '/ruta/auth/login', null, [estado(401)], claveNueva),
+  peticion(`${A4}GET /ruta/usuarios?activo=false lo incluye`, 'GET', '/ruta/usuarios?activo=false', 'tokenSupervisor', [
+    estado(200), "pm.test('aparece entre los inactivos', () => pm.expect(pm.response.json().map((u) => u.id)).to.include(pm.collectionVariables.get('idNuevo')));",
+  ]),
+  peticion(`${A4}PATCH /ruta/usuarios/:id con activo=true: 200 y reactiva`, 'PATCH', '/ruta/usuarios/{{idNuevo}}', 'tokenSupervisor', [
+    estado(200), forma, "pm.test('activo=true', () => pm.expect(pm.response.json().activo).to.eql(true));",
+  ], '{"activo":true}'),
+  accesoNuevo('/clientes', 200, 'al reactivar (el mismo token de antes, ruta /api/clientes)'),
+  accesoNuevo('/ruta/catalogos/roles', 200, 'al reactivar (ruta /api/ruta/...)'),
+  peticion(`${A4}POST /ruta/auth/login del reactivado: 200 o 201`, 'POST', '/ruta/auth/login', null, [estado(200, 201)], claveNueva),
+  peticion(`${A4}PATCH /ruta/usuarios/:id con rol_id 2: 200 (asesor sin clientes ni contratos)`, 'PATCH', '/ruta/usuarios/{{idNuevo}}', 'tokenSupervisor', [
+    ...rolDe('idNuevo', 2), "pm.test('tipo_asesor_id null', () => pm.expect(pm.response.json().tipo_asesor_id).to.eql(null));",
+  ], '{"rol_id":2}'),
+  peticion(`${A4}GET /ruta/auxiliares con el token del usuario nuevo: 403 (el rol rige de inmediato)`, 'GET', '/ruta/auxiliares', 'tokenNuevo', [estado(403)]),
+  peticion(`${A4}PATCH /ruta/usuarios/:id con rol_id 1: 200 (vuelve a asesor)`, 'PATCH', '/ruta/usuarios/{{idNuevo}}', 'tokenSupervisor', rolDe('idNuevo', 1), '{"rol_id":1}'),
+  peticion(`${A4}PATCH /ruta/usuarios/:id del asesor con clientes, rol_id 2: 409`, 'PATCH', '/ruta/usuarios/{{idAsesor1}}', 'tokenSupervisor', [
+    estado(409), "pm.test('mensaje de clientes o contratos', () => pm.expect(pm.response.json().message).to.match(/clientes o contratos/));",
+  ], '{"rol_id":2}'),
+  peticion(`${A4}GET /ruta/usuarios/:id del asesor con clientes: sigue siendo asesor`, 'GET', '/ruta/usuarios/{{idAsesor1}}', 'tokenSupervisor', rolDe('idAsesor1', 1)),
+  peticion(`${A4}PATCH /ruta/usuarios/:id del auxiliar con autorización activa, rol_id 1: 409`, 'PATCH', '/ruta/usuarios/{{idAuxiliar}}', 'tokenSupervisor', [
+    estado(409), "pm.test('mensaje de autorizaciones o tareas', () => pm.expect(pm.response.json().message).to.match(/autorizaciones activas o tareas abiertas/));",
+  ], '{"rol_id":1}'),
+  peticion(`${A4}GET /ruta/usuarios/:id del auxiliar con autorización: sigue siendo auxiliar`, 'GET', '/ruta/usuarios/{{idAuxiliar}}', 'tokenSupervisor', rolDe('idAuxiliar', 2)),
+  peticion(`${A4}PATCH /ruta/usuarios/:id propio con activo=false: 400`, 'PATCH', '/ruta/usuarios/{{idSupervisor}}', 'tokenSupervisor', [estado(400)], '{"activo":false}'),
+  peticion(`${A4}PATCH /ruta/usuarios/:id propio con rol_id 1: 400`, 'PATCH', '/ruta/usuarios/{{idSupervisor}}', 'tokenSupervisor', [estado(400)], '{"rol_id":1}'),
+  peticion(`${A4}PATCH /ruta/usuarios/:id propio con los mismos valores: 200`, 'PATCH', '/ruta/usuarios/{{idSupervisor}}', 'tokenSupervisor', [estado(200)], '{"rol_id":3,"activo":true}'),
+  peticion(`${A4}GET /ruta/usuarios: el supervisor sigue activo y con acceso`, 'GET', '/ruta/usuarios', 'tokenSupervisor', [estado(200)]),
+  peticion(`${A4}PATCH /ruta/usuarios/:id del administrador financiero con activo=false: 404`, 'PATCH', '/ruta/usuarios/{{idFinanciero}}', 'tokenSupervisor', [estado(404)], '{"activo":false}'),
+  peticion(`${A4}PATCH /ruta/usuarios/:id del administrador financiero con rol_id 1: 404`, 'PATCH', '/ruta/usuarios/{{idFinanciero}}', 'tokenSupervisor', [estado(404)], '{"rol_id":1}'),
+  peticion(`${A4}POST /auth/login del financiero sigue entrando: 201 (no se tocó)`, 'POST', '/auth/login', null, [estado(201)], credenciales('financiero')),
+];
+funcional.splice(funcional.findIndex((p) => p.name.startsWith('[funcional] PATCH /ruta/usuarios/:id/contrasena del administrador financiero')) + 1, 0, ...flujoA4);
+
 const derivada = {
   info: {
     name: 'H3GA — usuarios de compatibilidad de Ruta (derivada de la colección de Isaac)',
     description:
-      'Sub-colección con 24 peticiones de la matriz de acceso de Isaac (usuarios, auxiliares y catálogos de roles y tipos de asesor, con la URL /ruta/...), 4 logins con POST /auth/login para los tokens, 8 de 403 del administrador financiero y 16 funcionales nuevas. Generada por scripts/postman/usuarios-ruta/generar-coleccion.mjs; no edites la colección de Isaac. El rol supervisor de Isaac es el administrador de este repo. El login tiene límite de 5 por minuto: corre Newman con --delay-request 12500. Los usuarios que crea usan correos usrnewman-*@example.test: bórralos con la consulta del README antes de limpiar la semilla.',
+      'Sub-colección con 24 peticiones de la matriz de acceso de Isaac (usuarios, auxiliares y catálogos de roles y tipos de asesor, con la URL /ruta/...), 4 logins con POST /auth/login para los tokens, 8 de 403 del administrador financiero y funcionales nuevas (incluido el flujo A4 de rol y estado). Generada por scripts/postman/usuarios-ruta/generar-coleccion.mjs; no edites la colección de Isaac. El rol supervisor de Isaac es el administrador de este repo. El login tiene límite de 5 por minuto: corre Newman con --delay-request 12500. Los usuarios que crea usan correos usrnewman-*@example.test: bórralos con la consulta del README antes de limpiar la semilla.',
     schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
   },
   variable: [],
