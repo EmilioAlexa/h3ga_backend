@@ -1,4 +1,4 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConflictException, INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -40,6 +40,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
   let users: Map<string, MockUser>;
   let contracts: MockContract[];
   let customerPaused = false;
+  let customerAdvisor: string | null = ids.advisor;
   let prisma: Record<string, any>;
   let transaction: Record<string, any>;
 
@@ -102,7 +103,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       $queryRaw: jest.fn(async (query: { strings: string[]; values: string[] }) => {
         const sql = query.strings.join('');
         if (sql.includes('FOR UPDATE')) return query.values[0] === ids.customer
-          ? [{ id: ids.customer, pausado: customerPaused }] : [];
+          ? [{ id: ids.customer, pausado: customerPaused, asesor_id: customerAdvisor }] : [];
         if (sql.includes('clock_timestamp')) return [{ instante: new Date('2026-11-09T12:00:00Z'), anio: 2026 }];
         if (sql.includes('INSERT INTO')) return [{ ultimo: 1n }];
         return [];
@@ -119,7 +120,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       },
       estados_contratos: {
         findUnique: jest.fn(async ({ where }: any) =>
-          where.id === 1 ? { id: 1, nombre: 'Activo' } : null,
+          where.nombre === 'Activo' ? { id: 1, nombre: 'Activo' } : null,
         ),
       },
       usuarios: {
@@ -128,6 +129,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
         ),
       },
       contratos: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn(async ({ where }: any) =>
           contracts.find((contract) => contract.folio === where.folio)
             ? { id: ids.contract }
@@ -148,6 +150,8 @@ describe('ContratosController (JWT and contract ownership)', () => {
           async ({ where }: any) => users.get(where.id) ?? null,
         ),
       },
+      modalidades_apd:{findMany:jest.fn(async()=>[])},
+      pagos_programados:{findMany:jest.fn(async()=>[])},
       $transaction: jest.fn(async (callback: (tx: any) => unknown) =>
         callback(transaction),
       ),
@@ -228,6 +232,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
 
   beforeEach(() => {
     customerPaused = false;
+    customerAdvisor = ids.advisor;
     contracts = [
       buildContract(
         {
@@ -261,39 +266,36 @@ describe('ContratosController (JWT and contract ownership)', () => {
 
   afterAll(async () => app.close());
 
-  it.each(['Activo', 'Finalizado', 'Cancelado', 'Borrador', 'Pendiente de aprobación'])(
-    'validates new state %s by catalog name for all three authorized roles',
-    async (name) => {
-      const allowed = ['Activo', 'Finalizado', 'Cancelado'].includes(name);
-      // Arbitrary identity deliberately unrelated to PostgreSQL Test IDs.
-      const stateId = 901;
-      for (const userId of [ids.admin, ids.financial, ids.advisor]) {
-        transaction.estados_contratos.findUnique.mockResolvedValueOnce({ id: stateId, nombre: name });
-        const token = await tokenFor(userId);
-        const before = transaction.contratos.create.mock.calls.length;
-        const response = await request(app.getHttpServer())
-          .post('/api/finanzas/contratos')
-          .set('Authorization', `Bearer ${token}`)
-          .send({
-            cliente_id: ids.customer,
-            servicio_id: 1,
-            fecha_contrato: '2026-11-09',
-            estado_contrato_id: stateId,
-            ...(userId === ids.advisor ? {} : { asesor_id: ids.advisor }),
-          })
-          .expect(allowed ? 201 : 400);
-        expect(transaction.estados_contratos.findUnique).toHaveBeenLastCalledWith({
-          where: { id: stateId }, select: { id: true, nombre: true },
-        });
-        expect(transaction.contratos.create.mock.calls.length).toBe(before + (allowed ? 1 : 0));
-        if (allowed) {
-          expect(transaction.contratos.create.mock.calls.at(-1)[0].data.estado_contrato_id).toBe(stateId);
-        } else {
-          expect(response.body.message).toContain('solo admiten Activo, Finalizado o Cancelado');
-        }
-      }
-    },
-  );
+  it.each([ids.admin, ids.financial, ids.advisor])('always creates Activo using its real catalog ID for %s', async userId => {
+    transaction.estados_contratos.findUnique.mockResolvedValueOnce({id:901,nombre:'Activo'});
+    const token=await tokenFor(userId);
+    await request(app.getHttpServer()).post('/api/finanzas/contratos').set('Authorization',`Bearer ${token}`)
+      .send({cliente_id:ids.customer,servicio_id:1,fecha_contrato:'2026-11-09',
+        ...(userId===ids.advisor?{}:{asesor_id:ids.otherAdvisor})}).expect(201);
+    expect(transaction.estados_contratos.findUnique).toHaveBeenLastCalledWith({where:{nombre:'Activo'},select:{id:true,nombre:true}});
+    expect(transaction.contratos.create.mock.calls[0][0].data.estado_contrato_id).toBe(901);
+    expect(transaction.$queryRaw.mock.calls.some(([query]:any[])=>query.sql.includes('FOR SHARE OF u, r'))).toBe(true);
+  });
+
+  it.each([106,107,108,109,110])('rejects injected state %s for all authorized roles', async stateId => {
+    for(const userId of [ids.admin,ids.financial,ids.advisor]) {
+      const token=await tokenFor(userId);
+      await request(app.getHttpServer()).post('/api/finanzas/contratos').set('Authorization',`Bearer ${token}`)
+        .send({cliente_id:ids.customer,servicio_id:1,fecha_contrato:'2026-11-09',estado_contrato_id:stateId,
+          ...(userId===ids.advisor?{}:{asesor_id:ids.advisor})}).expect(400);
+    }
+    expect(transaction.contratos.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([ids.otherAdvisor,null])('rejects advisor registration for a client owned by %s', async owner => {
+    customerAdvisor=owner;
+    const token=await tokenFor(ids.advisor);
+    await request(app.getHttpServer()).post('/api/finanzas/contratos').set('Authorization',`Bearer ${token}`)
+      .send({cliente_id:ids.customer,servicio_id:1,fecha_contrato:'2026-11-09'}).expect(404);
+    expect(transaction.contratos.create).not.toHaveBeenCalled();
+    expect(transaction.$queryRaw.mock.calls.some(([q]:any[])=>q.sql.includes('INSERT INTO'))).toBe(false);
+  });
 
   it.each([ids.admin, ids.financial, ids.advisor])(
     'keeps historical draft and pending states unchanged within authorized reads for %s',
@@ -317,6 +319,145 @@ describe('ContratosController (JWT and contract ownership)', () => {
       expect(prisma.contratos.updateMany).not.toHaveBeenCalled();
     },
   );
+
+  it('enforces followup JWT, advisor ownership and administrative catalog guards', async () => {
+    const url = `/api/finanzas/contratos/${ids.contract}/seguimiento`;
+    await request(app.getHttpServer()).get(url).expect(401);
+    await request(app.getHttpServer()).patch(url).send({}).expect(401);
+    const token = await tokenFor(ids.advisor);
+    contracts.forEach(c => c.servicios.codigo_folio = 'APD');
+    const read = await request(app.getHttpServer()).get(url).set('Authorization',`Bearer ${token}`).expect(200);
+    expect(read.body.campos_editables).toEqual([]);
+    await request(app.getHttpServer()).get(`/api/finanzas/contratos/${ids.otherContract}/seguimiento`).set('Authorization',`Bearer ${token}`).expect(404);
+    await request(app.getHttpServer()).patch(url).set('Authorization',`Bearer ${token}`).send({}).expect(403);
+    await request(app.getHttpServer()).get('/api/finanzas/contratos/proveedores-apd').set('Authorization',`Bearer ${token}`).expect(403);
+    await request(app.getHttpServer()).post('/api/finanzas/contratos/proveedores-apd').set('Authorization',`Bearer ${token}`).send({nombre:'Proveedor prueba'}).expect(403);
+  });
+
+  it.each([ids.admin,ids.financial])('validates the followup HTTP contract for %s without real writes', async userId => {
+    const token=await tokenFor(userId),url=`/api/finanzas/contratos/${ids.contract}/seguimiento`;
+    const body={version:'a'.repeat(64),solicitud_id:'30000000-0000-4000-8000-000000000001',motivo:'Avance',observaciones:'Nota'};
+    for(const extra of [{servicio_id:1},{tipo_venta_id:1},{monto_recurso_cliente:'1.00'},
+      {monto_estimado:'-1.00'},{monto_estimado:1.25},{monto_estimado:'1.234'},{fecha_alta:'2027-02-30'},{fecha_baja:'2027-01-01T12:00:00Z'},{meses_retroactivos:-1},{proveedor_id:0}]) {
+      await request(app.getHttpServer()).patch(url).set('Authorization',`Bearer ${token}`).send({...body,...extra}).expect(400);
+    }
+    const service=app.get(ContratosService);
+    const domain=jest.spyOn(service,'updateFollowup').mockResolvedValue({contrato_id:ids.contract} as any);
+    try {
+      await request(app.getHttpServer()).patch(url).set('Authorization',`Bearer ${token}`).send({...body,observaciones:null,porcentaje_cobro:'0',monto_cobro_esperado:null}).expect(200);
+      expect(domain).toHaveBeenCalledTimes(1);
+    } finally {domain.mockRestore();}
+    const catalog=jest.spyOn(service,'createProvider').mockResolvedValue({id:1,nombre:'Proveedor prueba',activo:true,version:'a'.repeat(64)} as any);
+    try {
+      await request(app.getHttpServer()).post('/api/finanzas/contratos/proveedores-apd').set('Authorization',`Bearer ${token}`).send({nombre:'Proveedor prueba'}).expect(201);
+      await request(app.getHttpServer()).post('/api/finanzas/contratos/proveedores-apd').set('Authorization',`Bearer ${token}`).send({nombre:'Proveedor prueba',usuario_id:ids.advisor}).expect(400);
+    } finally {catalog.mockRestore();}
+  });
+
+  it.each([ids.admin,ids.financial])('protects the APD modality catalog HTTP contract for %s',async userId=>{
+    const url='/api/finanzas/contratos/modalidades-apd',token=await tokenFor(userId),service=app.get(ContratosService);
+    await request(app.getHttpServer()).get(url).expect(401);
+    const advisor=await tokenFor(ids.advisor);
+    await request(app.getHttpServer()).get(url).set('Authorization',`Bearer ${advisor}`).expect(403);
+    await request(app.getHttpServer()).post(url).set('Authorization',`Bearer ${advisor}`).send({nombre:'Modalidad'}).expect(403);
+    await request(app.getHttpServer()).patch(url+'/1').set('Authorization',`Bearer ${advisor}`).send({version:'a'.repeat(64),activo:false}).expect(403);
+    const read=jest.spyOn(service,'apdModalities').mockResolvedValue({data:[]} as any);
+    const create=jest.spyOn(service,'createApdModality').mockResolvedValue({id:1,nombre:'Modalidad',activo:true} as any);
+    const update=jest.spyOn(service,'updateApdModality').mockResolvedValue({id:1,nombre:'Modalidad',activo:false} as any);
+    const contract=jest.spyOn(service,'findOne').mockResolvedValue({id:ids.contract} as any);
+    try{
+      await request(app.getHttpServer()).get(url).set('Authorization',`Bearer ${token}`).expect(200);
+      expect(read).toHaveBeenCalledWith(expect.objectContaining({id:userId}));
+      expect(contract).not.toHaveBeenCalled(); // Static route must not reach ParseUUIDPipe/findOne.
+      for(const body of [{nombre:''},{nombre:'a'.repeat(51)},{nombre:'Modalidad',porcentaje:25},{nombre:'Modalidad',activo:false}])
+        await request(app.getHttpServer()).post(url).set('Authorization',`Bearer ${token}`).send(body).expect(400);
+      expect(create).not.toHaveBeenCalled();
+      await request(app.getHttpServer()).post(url).set('Authorization',`Bearer ${token}`).send({nombre:'Modalidad',descripcion:null}).expect(201);
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({nombre:'Modalidad',descripcion:null}),expect.objectContaining({id:userId}));
+      // A persistence/domain conflict is distinct from a missing route or DTO validation.
+      create.mockRejectedValueOnce(new ConflictException('Ya existe una modalidad APD con ese nombre.'));
+      const conflict=await request(app.getHttpServer()).post(url).set('Authorization',`Bearer ${token}`).send({nombre:'Modalidad'}).expect(409);
+      expect(conflict.body.message).toContain('Ya existe');
+      for(const changes of [{descripcion:'Descripción'},{activo:false},{activo:true}]) {
+        await request(app.getHttpServer()).patch(url+'/1').set('Authorization',`Bearer ${token}`).send({version:'a'.repeat(64),...changes}).expect(200);
+        expect(update).toHaveBeenLastCalledWith(1,expect.objectContaining(changes),expect.objectContaining({id:userId}));
+      }
+      expect(update).toHaveBeenCalledTimes(3);
+      // modalidades_apd.id is SMALLINT; a valid contract UUID is invalid for this catalog.
+      for(const id of [ids.contract,'uuid-invalido']) {
+        const invalid=await request(app.getHttpServer()).patch(url+'/'+id).set('Authorization',`Bearer ${token}`).send({version:'a'.repeat(64),activo:false}).expect(400);
+        expect(invalid.body.message).toContain('numeric');
+      }
+      await request(app.getHttpServer()).patch(url+'/1').set('Authorization',`Bearer ${token}`).send({version:'a'.repeat(64),nombre:null}).expect(400);
+      expect(update).toHaveBeenCalledTimes(3);
+      await request(app.getHttpServer()).get(`/api/finanzas/contratos/${ids.contract}`).set('Authorization',`Bearer ${token}`).expect(200);
+      expect(contract).toHaveBeenCalledWith(ids.contract,expect.objectContaining({id:userId}));
+      const invalidContract=await request(app.getHttpServer()).get('/api/finanzas/contratos/uuid-invalido').set('Authorization',`Bearer ${token}`).expect(400);
+      expect(invalidContract.body.message).toContain('uuid');
+      expect(contract).toHaveBeenCalledTimes(1);
+      const missing=await request(app.getHttpServer()).post(url+'/ruta-inexistente').set('Authorization',`Bearer ${token}`).send({}).expect(404);
+      expect(missing.body.message).toContain('Cannot POST');
+      await request(app.getHttpServer()).delete(url+'/1').set('Authorization',`Bearer ${token}`).expect(404);
+    }finally{read.mockRestore();create.mockRestore();update.mockRestore();contract.mockRestore();}
+  });
+
+  it.each([ids.admin,ids.financial,ids.advisor])('routes contract history with JWT and UUID validation for %s', async userId => {
+    const history=jest.spyOn(app.get(ContratosService),'history').mockResolvedValue({data:[]} as any);
+    try {
+      const url=`/api/finanzas/contratos/${ids.contract}/historial`, token=await tokenFor(userId);
+      await request(app.getHttpServer()).get(url).expect(401);
+      await request(app.getHttpServer()).get(url).set('Authorization',`Bearer ${token}`).expect(200);
+      expect(history).toHaveBeenCalledWith(ids.contract,expect.objectContaining({id:userId}));
+      await request(app.getHttpServer()).get('/api/finanzas/contratos/invalid/historial').set('Authorization',`Bearer ${token}`).expect(400);
+      expect(history).toHaveBeenCalledTimes(1);
+    } finally {history.mockRestore();}
+  });
+
+  it('protects conditions endpoint by JWT, role and whitelist',async()=>{
+    const body={version:'a'.repeat(64),solicitud_id:'30000000-0000-4000-8000-000000000001',motivo:'Corrección',monto_mensual:'200.00'};
+    const url=`/api/finanzas/contratos/${ids.contract}/condiciones`;
+    await request(app.getHttpServer()).patch(url).send(body).expect(401);
+    const advisor=await tokenFor(ids.advisor);await request(app.getHttpServer()).patch(url).set('Authorization',`Bearer ${advisor}`).send(body).expect(403);
+    const token=await tokenFor(ids.admin);
+    for(const extra of [{monto_mensual:null},{servicio_id:1},{estado_contrato_id:108},{folio:'OTHER'},{asesor_id:ids.advisor}]){
+      await request(app.getHttpServer()).patch(url).set('Authorization',`Bearer ${token}`).send({...body,...extra}).expect(400);
+    }
+    await request(app.getHttpServer()).patch(url).set('Authorization',`Bearer ${token}`).send(body).expect(503);
+  });
+
+  it('requires JWT for the state endpoint and denies advisor state changes', async () => {
+    const body={estado:'Finalizado',solicitud_id:'30000000-0000-4000-8000-000000000001'};
+    await request(app.getHttpServer()).patch(`/api/finanzas/contratos/${ids.contract}/estado`).send(body).expect(401);
+    const token=await tokenFor(ids.advisor);
+    await request(app.getHttpServer()).patch(`/api/finanzas/contratos/${ids.contract}/estado`).set('Authorization',`Bearer ${token}`).send(body).expect(403);
+    expect(transaction.contratos.create).not.toHaveBeenCalled();
+  });
+
+  it.each([ids.admin,ids.financial])('keeps observations available while state changes await audit migration for %s',async userId=>{
+    const token=await tokenFor(userId);
+    await request(app.getHttpServer()).patch(`/api/finanzas/contratos/${ids.contract}/estado`).set('Authorization',`Bearer ${token}`)
+      .send({estado:'Finalizado',solicitud_id:'30000000-0000-4000-8000-000000000001'}).expect(503);
+    await request(app.getHttpServer()).patch(`/api/finanzas/contratos/${ids.contract}`).set('Authorization',`Bearer ${token}`)
+      .send({observaciones:'Notas autorizadas'}).expect(200);
+    expect(contracts[0].observaciones).toBe('Notas autorizadas');
+  });
+
+  it.each([ids.admin,ids.financial])('accepts the dedicated state HTTP contract for %s (service mocked)',async userId=>{
+    const domain=jest.spyOn(app.get(ContratosService),'changeState').mockResolvedValue({id:ids.contract,estados_contratos:{nombre:'Finalizado'}} as any);
+    try {
+      const token=await tokenFor(userId);
+      await request(app.getHttpServer()).patch(`/api/finanzas/contratos/${ids.contract}/estado`).set('Authorization',`Bearer ${token}`)
+        .send({estado:'Finalizado',solicitud_id:'30000000-0000-4000-8000-000000000001'}).expect(200);
+      expect(domain).toHaveBeenCalledWith(ids.contract,expect.objectContaining({estado:'Finalizado'}),expect.objectContaining({id:userId}));
+    } finally {domain.mockRestore();}
+  });
+
+  it('does not allow state or financial fields through the observations PATCH',async()=>{
+    const token=await tokenFor(ids.admin);
+    for(const body of [{estado:'Cancelado'},{estado_contrato_id:110},{monto_mensual:'1.00'},{asesor_id:ids.otherAdvisor}]) {
+      await request(app.getHttpServer()).patch(`/api/finanzas/contratos/${ids.contract}`).set('Authorization',`Bearer ${token}`).send(body).expect(400);
+    }
+  });
 
   it('requires JWT and rejects roles outside the contract policy', async () => {
     await request(app.getHttpServer())
@@ -353,8 +494,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
         cliente_id: ids.customer,
         servicio_id: 1,
         fecha_contrato: '2026-11-09',
-        estado_contrato_id: 1,
-      })
+        })
       .expect(201);
 
     expect(response.body.asesor_id).toBe(ids.advisor);
@@ -364,7 +504,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
         data: expect.objectContaining({ asesor_id: ids.advisor }),
       }),
     );
-    expect(transaction.usuarios.findUnique).not.toHaveBeenCalled();
+    expect(transaction.usuarios.findUnique).toHaveBeenCalledWith(expect.objectContaining({where:{id:ids.advisor}}));
   });
 
   it('rechaza un folio enviado por el cliente y lo genera sin ese campo', async () => {
@@ -373,8 +513,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       monto_total_pactado: '1000.00', cliente_id: ids.customer,
       servicio_id: 1,
       fecha_contrato: '2026-11-09',
-      estado_contrato_id: 1,
-    };
+      };
     await request(app.getHttpServer())
       .post('/api/finanzas/contratos')
       .set('Authorization', `Bearer ${token}`)
@@ -394,8 +533,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       monto_total_pactado: '1000.00', cliente_id: ids.customer,
       servicio_id: 1,
       fecha_contrato: '2026-11-09',
-      estado_contrato_id: 1,
-    };
+      };
     customerPaused = true;
     await request(app.getHttpServer())
       .post('/api/finanzas/contratos')
@@ -409,7 +547,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send(body)
       .expect(201);
-    expect(transaction.$queryRaw).toHaveBeenCalledTimes(5);
+    expect(transaction.$queryRaw).toHaveBeenCalledTimes(6);
     expect(transaction.$queryRaw.mock.calls[0][0].sql).toContain('FOR UPDATE');
   });
 
@@ -420,8 +558,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       servicio_id: 1,
       asesor_id: ids.otherAdvisor,
       fecha_contrato: '2026-11-09',
-      estado_contrato_id: 1,
-    };
+      };
     await request(app.getHttpServer())
       .post('/api/finanzas/contratos')
       .set('Authorization', `Bearer ${token}`)
@@ -452,8 +589,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
           servicio_id: 1,
           asesor_id: ids.otherAdvisor,
           fecha_contrato: '2026-11-09',
-          estado_contrato_id: 1,
-        })
+          })
         .expect(201);
       expect(response.body.asesor_id).toBe(ids.otherAdvisor);
       expect(transaction.usuarios.findUnique).toHaveBeenCalledWith(
@@ -479,8 +615,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
             servicio_id: 1,
             asesor_id: advisorId,
             fecha_contrato: '2026-11-09',
-            estado_contrato_id: 1,
-          })
+            })
           .expect(400);
       }
     },
@@ -495,8 +630,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
         monto_total_pactado: '1000.00', cliente_id: ids.customer,
         servicio_id: 1,
         fecha_contrato: '2026-11-09',
-        estado_contrato_id: 1,
-      })
+        })
       .expect(400);
   });
 
@@ -506,8 +640,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       monto_total_pactado: '1000.00', cliente_id: ids.customer,
       servicio_id: 1,
       fecha_contrato: '2026-11-09',
-      estado_contrato_id: 1,
-    };
+      };
     for (const invalidBody of [
       { ...body, cliente_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff' },
       { ...body, servicio_id: 99 },

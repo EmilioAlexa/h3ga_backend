@@ -131,6 +131,8 @@ model dispersiones_comision {
 }
 
 model contratos {
+  historial_correcciones_contrato historial_correcciones_contrato[]
+  historial_estados_contrato historial_estados_contrato[]
   monto_total_pactado     Decimal?  @db.Decimal(18, 2)
   fecha_termino_estimada  DateTime? @db.Date
   plazo_indefinido        Boolean?
@@ -247,6 +249,8 @@ model historial_estados_comisiones {
 }
 
 model estados_contratos {
+  historial_contrato_anterior historial_estados_contrato[] @relation("historial_contrato_anterior")
+  historial_contrato_nuevo historial_estados_contrato[] @relation("historial_contrato_nuevo")
   id          Int         @id @default(autoincrement()) @db.SmallInt
   nombre      String      @unique @db.VarChar(50)
   descripcion String?
@@ -617,6 +621,8 @@ model tipos_venta {
 }
 
 model usuarios {
+  historial_correcciones_contrato historial_correcciones_contrato[] @relation("correccion_contrato_actor")
+  historial_estados_contrato historial_estados_contrato[] @relation("historial_contrato_actor")
   documentos_contrato documentos_contrato[]
   seguimientos_modalidad_creados modalidades_seguimiento[] @relation("modalidad_seguimiento_creador")
   seguimientos_modalidad_actualizados modalidades_seguimiento[] @relation("modalidad_seguimiento_editor")
@@ -1896,4 +1902,40 @@ model documentos_contrato {
   usuarios usuarios @relation(fields:[subido_por], references:[id], onDelete:Restrict, onUpdate:NoAction)
   @@unique([contrato_id, solicitud_id], map:"uq_documentos_contrato_solicitud")
   @@index([contrato_id, creado_en, id], map:"ix_documentos_contrato_fecha")
+}
+
+// Auditoría contractual propuesta. No habilitar transiciones sin la migración aplicada.
+model historial_estados_contrato {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contrato_id        String   @db.Uuid
+  estado_anterior_id Int      @db.SmallInt
+  estado_nuevo_id    Int      @db.SmallInt
+  cambiado_por       String   @db.Uuid
+  fecha_cambio       DateTime @default(now()) @db.Timestamptz(6)
+  motivo             String?  @db.VarChar(1000)
+  solicitud_id       String   @db.Uuid
+  contratos          contratos @relation(fields: [contrato_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato")
+  estado_anterior    estados_contratos @relation("historial_contrato_anterior", fields: [estado_anterior_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato_estado_anterior")
+  estado_nuevo       estados_contratos @relation("historial_contrato_nuevo", fields: [estado_nuevo_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato_estado_nuevo")
+  usuarios           usuarios @relation("historial_contrato_actor", fields: [cambiado_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato_usuario")
+
+  @@unique([contrato_id, solicitud_id], map: "uq_historial_contrato_solicitud")
+  @@index([contrato_id, fecha_cambio], map: "ix_historial_contrato_fecha")
+}
+
+// Propuesta independiente de la auditoría de estados; no ejecutar automáticamente.
+model historial_correcciones_contrato {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ contrato_id String @db.Uuid
+ cambiado_por String @db.Uuid
+ fecha_cambio DateTime @default(now()) @db.Timestamptz(6)
+ motivo String @db.VarChar(1000)
+ solicitud_id String @db.Uuid
+ version_anterior String @db.Char(64)
+ huella_solicitud String @db.Char(64)
+ cambios Json @db.JsonB
+ contratos contratos @relation(fields:[contrato_id],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"fk_correccion_contrato")
+ usuarios usuarios @relation("correccion_contrato_actor",fields:[cambiado_por],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"fk_correccion_contrato_actor")
+ @@unique([contrato_id,solicitud_id],map:"uq_correccion_contrato_solicitud")
+ @@index([contrato_id,fecha_cambio],map:"ix_correccion_contrato_fecha")
 }
