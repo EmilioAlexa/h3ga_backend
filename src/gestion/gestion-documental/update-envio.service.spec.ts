@@ -42,15 +42,47 @@ describe('GestionDocumentalService.updateEnvio', () => {
     expect(tx.tareas_auxiliar).not.toHaveProperty('update');
   });
 
+  it('actualiza tarea y tipo juntos sin escribir en otras entidades', async () => {
+    const { tx, service } = fixture();
+    await service.updateEnvio('env-1', { tarea_id: 'tarea-1', tipo_documento_id: 5 }, auxiliar as any);
+    expect(tx.envios_documento.update).toHaveBeenCalledTimes(1);
+    expect(tx.envios_documento.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'env-1' },
+      data: { tarea_id: 'tarea-1', tipo_documento_id: 5, actualizado_en: expect.any(Date) },
+    }));
+    expect(tx.tareas_auxiliar).not.toHaveProperty('update');
+    expect(tx).not.toHaveProperty('versiones_documento');
+  });
+
   it('valida que una nueva tarea pertenezca al cliente, auxiliar y esté abierta', async () => {
     const { tx, service } = fixture();
     await service.updateEnvio('env-1', { tarea_id: 'tarea-1' }, auxiliar as any);
     expect(tx.tareas_auxiliar.findFirst).toHaveBeenCalledWith({ where: { id: 'tarea-1', cliente_id: 'cli-1', auxiliar_id: 'aux-1', estatus: { notIn: ['validada', 'cancelada'] } }, select: { id: true } });
   });
 
+  it.each([
+    ['otro cliente', { id: 'tarea-1', cliente_id: 'cli-2', auxiliar_id: 'aux-1' }],
+    ['otro auxiliar', { id: 'tarea-1', cliente_id: 'cli-1', auxiliar_id: 'aux-2' }],
+    ['inexistente', null],
+  ])('rechaza una tarea de %s sin modificar el envío', async (_caso, tareaExistente) => {
+    const { tx, service } = fixture();
+    tx.tareas_auxiliar.findFirst.mockImplementation(async ({ where }) =>
+      tareaExistente && tareaExistente.id === where.id && tareaExistente.cliente_id === where.cliente_id && tareaExistente.auxiliar_id === where.auxiliar_id ? tareaExistente : null,
+    );
+    await expect(service.updateEnvio('env-1', { tarea_id: 'tarea-1' }, auxiliar as any)).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.envios_documento.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['asesor', 'administrador'])('rechaza el rol %s', async (rol) => {
+    const { prisma, service } = fixture();
+    await expect(service.updateEnvio('env-1', { tipo_documento_id: 5 }, { id: 'otro', roles: { nombre: rol } } as any)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rechaza un cuerpo vacío y roles distintos antes de abrir transacción', async () => {
     const { prisma, service } = fixture();
     await expect(service.updateEnvio('env-1', {}, auxiliar as any)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateEnvio('env-1', { desconocido: true } as any, auxiliar as any)).rejects.toBeInstanceOf(BadRequestException);
     await expect(service.updateEnvio('env-1', { titulo: 'X' }, { id: 'asesor', roles: { nombre: 'asesor' } } as any)).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
