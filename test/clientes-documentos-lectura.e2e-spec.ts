@@ -6,7 +6,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
-import { DocumentStorageService } from '../src/gestion/gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../src/gestion/almacenamiento-documentos/document-storage.service';
 
 // Lectura de los documentos del cliente y catálogo de tipos de documento (rutas de Isaac) contra PostgreSQL de pruebas real
 // y el almacenamiento local. Portada de CP-48 (descargar el documento de un cliente ajeno 404) y de "listar y obtener

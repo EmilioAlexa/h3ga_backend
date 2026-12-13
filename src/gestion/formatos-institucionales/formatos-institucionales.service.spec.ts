@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Prisma } from '../../generated/prisma/client';
-import { DocumentStorageService } from '../gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
 import { FormatosInstitucionalesService } from './formatos-institucionales.service';
 import { validarArchivoFormato } from './formato-archivo.validator';
 

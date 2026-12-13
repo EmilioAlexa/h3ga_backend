@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { exigirNoPausado, clienteAccesible, UsuarioClientes } from '../clientes/acceso-cliente';
-import { DocumentStorageService } from '../gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
 import { aRespuesta, SELECT_PUBLICO } from './documentos-cliente.service';
 import { SubirDocumentoDto } from './dto/subir-documento.dto';
 import { DocumentoClienteRespuesta } from './dto/documento-cliente-respuesta.dto';

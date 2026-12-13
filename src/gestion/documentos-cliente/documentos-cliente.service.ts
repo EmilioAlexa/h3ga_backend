@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { DocumentStorageService } from '../gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
 import { clienteAccesible, UsuarioClientes } from '../clientes/acceso-cliente';
 import { DocumentoClienteRespuesta, TipoDocumentoRespuesta } from './dto/documento-cliente-respuesta.dto';
 

@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { GestionDocumentalModule } from '../gestion-documental/gestion-documental.module';
+import { AlmacenamientoDocumentosModule } from '../almacenamiento-documentos/almacenamiento-documentos.module';
 import { DocumentosSubirController } from './documentos-subir.controller';
 import { DocumentosSubirService } from './documentos-subir.service';
 
-// GestionDocumentalModule exporta DocumentStorageService: la subida guarda con el mismo almacenamiento que gestión documental.
+// La subida usa el almacenamiento documental compartido.
 @Module({
-  imports: [GestionDocumentalModule],
+  imports: [AlmacenamientoDocumentosModule],
   controllers: [DocumentosSubirController],
   providers: [DocumentosSubirService],
   exports: [DocumentosSubirService],

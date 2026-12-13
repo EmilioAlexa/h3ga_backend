@@ -16,6 +16,7 @@ import { UsuariosRutaModule } from './usuarios-ruta/usuarios-ruta.module';
 import { GestionAuxiliaresModule } from './gestion-auxiliares/gestion-auxiliares.module';
 import { ClientesAuxiliaresModule } from './gestion-auxiliares/clientes-auxiliares.module';
 import { GestionDocumentalModule } from './gestion-documental/gestion-documental.module';
+import { AlmacenamientoDocumentosModule } from './almacenamiento-documentos/almacenamiento-documentos.module';
 import { ProcesoFinalModule } from './proceso-final/proceso-final.module';
 import { DiagnosticoListasModule } from './diagnosticos/diagnostico-listas.module';
 import { CorreccionesEscrituraModule } from './tramites/correcciones-escritura.module';
@@ -50,6 +51,7 @@ import { DiagnosticoColeccionesModule } from './diagnosticos/diagnostico-colecci
     GestionAuxiliaresModule,
     ClientesAuxiliaresModule,
     GestionDocumentalModule,
+    AlmacenamientoDocumentosModule,
     DashboardModule,
     DiagnosticoPdfModule,
     DiagnosticoCabeceraModule,

@@ -173,6 +173,7 @@ Thumbs.db
 
 # docs
 docs/
+/test/gestion-documental/
 
 /postman/
 /diagramsProyect/

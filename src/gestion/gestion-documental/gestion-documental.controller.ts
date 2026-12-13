@@ -10,6 +10,7 @@ import { Roles } from '../../roles/decorators/roles.decorator';
 import { RolesGuard } from '../../roles/guards/roles.guard';
 import type { CurrentUser } from '../gestion-auxiliares/gestion-auxiliares.service';
 import { CreateEnvioDto } from './dto/create-envio.dto';
+import { UpdateEnvioDto } from './dto/update-envio.dto';
 import { GestionDocumentalService } from './gestion-documental.service';
 import { CargarDocumentoDto, MetadatosDocumentoDto, QueryDocumentosDto } from './dto/documento-expediente.dto';
 import { LIMITE_DOCUMENTO } from './documento-expediente.validator';
@@ -106,6 +107,11 @@ export class GestionDocumentalController {
 
   @Post('envios') @Roles('auxiliar administrativo')
   createEnvio(@Body() dto: CreateEnvioDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.createEnvio(dto, user); }
+
+  @Patch('envios/:id') @Roles('auxiliar administrativo')
+  @ApiOperation({ summary: 'Actualizar metadatos de un envío propio sin crear una versión documental' })
+  @ApiOkResponse({ description: 'Metadatos actualizados, sin rutas de almacenamiento.' })
+  updateEnvio(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateEnvioDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.updateEnvio(id, dto, user); }
 
   @Post('envios/:id/versiones') @Roles('auxiliar administrativo')
   @UseInterceptors(FileInterceptor('archivo', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }))

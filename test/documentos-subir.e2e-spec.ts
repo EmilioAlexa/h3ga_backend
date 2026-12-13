@@ -6,7 +6,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
-import { DocumentStorageService } from '../src/gestion/gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../src/gestion/almacenamiento-documentos/document-storage.service';
 
 // Subida de documentos del cliente (POST /api/clientes/:clienteId/documentos, ruta de Isaac) contra PostgreSQL de pruebas real y el
 // almacenamiento local. Portada de CP-44 (reemplazo de tipos únicos), acumulación, subidas simultáneas, CP-184 (tipos de correcciones),

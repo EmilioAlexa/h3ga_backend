@@ -1,4 +1,4 @@
-// Almacenamiento de los archivos de gestión documental, intercambiable por variable de entorno: disco local (por omisión)
+// Almacenamiento de los archivos documentales compartidos, intercambiable por variable de entorno: disco local (por omisión)
 // o DigitalOcean Spaces (compatible con S3). Es la interfaz que usa DocumentStorageService; cada adaptador solo sabe guardar,
 // leer y borrar por clave (la clave la genera y valida DocumentStorageService). No tiene relación con el almacenamiento de
 // evidencias y contratos de Finanzas.
