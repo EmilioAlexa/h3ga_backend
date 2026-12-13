@@ -7,7 +7,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
-import { DocumentStorageService } from '../src/gestion/gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../src/gestion/almacenamiento-documentos/document-storage.service';
 import { REEMPLAZO_BLOQUEADO } from '../src/gestion/documentos-cliente/documentos-subir.service';
 import { DOCUMENTO_CONFIRMADO_REVISION } from '../src/gestion/documentos-cliente/documentos-revisar.service';
 

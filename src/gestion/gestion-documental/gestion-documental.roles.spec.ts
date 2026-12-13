@@ -11,6 +11,10 @@ describe('Roles del guard en gestion-documental', () => {
     expect(roles(metodo)).toEqual(['asesor']);
   });
 
+  it('updateEnvio es exclusivo del auxiliar administrativo', () => {
+    expect(roles('updateEnvio')).toEqual(['auxiliar administrativo']);
+  });
+
   it.each(['visualizarDocumento', 'descargarDocumento', 'findDocumentos', 'findEnvios'] as const)('%s sigue abierto a asesor y auxiliar administrativo', (metodo) => {
     expect(roles(metodo)).toEqual(['asesor', 'auxiliar administrativo']);
   });

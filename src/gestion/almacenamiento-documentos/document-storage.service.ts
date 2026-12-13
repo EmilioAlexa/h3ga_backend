@@ -12,7 +12,7 @@ const EXTENSIONS: Record<string, string> = {
   'application/msword': '.doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
 };
 
-// Archivos de gestión documental. Genera y valida las claves (`<uuid>.<ext>`) y delega el guardado en el almacenamiento
+// Archivos documentales compartidos. Genera y valida las claves (`<uuid>.<ext>`) y delega el guardado en el almacenamiento
 // elegido por DOCUMENT_STORAGE_PROVIDER: disco local (por omisión, `<LOCAL_STORAGE_PATH>/gestion-documental`) o DigitalOcean
 // Spaces; ver storage/. La API que usan los demás módulos (save, get, remove) no cambia.
 @Injectable()

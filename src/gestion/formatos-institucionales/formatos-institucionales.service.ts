@@ -6,7 +6,7 @@ import { UpdateFormatoDto } from './dto/update-formato.dto';
 import { CreateFormatoDto } from './dto/create-formato.dto';
 import { CargarFormatoDto } from './dto/cargar-formato.dto';
 import { validarArchivoFormato } from './formato-archivo.validator';
-import { DocumentStorageService } from '../gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
 import { extname } from 'node:path';
 import { createHash } from 'node:crypto';
 
