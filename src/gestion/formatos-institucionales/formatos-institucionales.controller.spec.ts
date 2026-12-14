@@ -13,7 +13,7 @@ import { FormatosInstitucionalesService } from './formatos-institucionales.servi
 const secret = 'formatos-test-secret';
 describe('API formatos', () => {
   let app: INestApplication; let jwt: JwtService;
-  const service = { cargar: jest.fn().mockResolvedValue({ id: 1 }), findAll: jest.fn().mockResolvedValue([]), descargar: jest.fn().mockImplementation(() => ({ file: { stream: Readable.from('pdf') }, filename: 'formato-1.pdf', contentType: 'application/pdf' })) };
+  const service = { cargar: jest.fn().mockResolvedValue({ id: 1 }), findAll: jest.fn().mockResolvedValue([]), findBiblioteca: jest.fn().mockResolvedValue([]), findDependencias: jest.fn().mockResolvedValue([{ id: 14, nombre: 'IMSS' }]), findOne: jest.fn(), descargar: jest.fn().mockImplementation(() => ({ file: { stream: Readable.from('pdf') }, filename: 'formato-1.pdf', contentType: 'application/pdf' })) };
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [PassportModule, JwtModule.register({ secret })], controllers: [FormatosInstitucionalesController], providers: [JwtStrategy, RolesGuard,
       { provide: ConfigService, useValue: { getOrThrow: () => secret } },
@@ -37,5 +37,25 @@ describe('API formatos', () => {
   it.each(['administrador', 'asesor', 'auxiliar administrativo'])('permite lectura y descarga a %s', async role => {
     await request(app.getHttpServer()).get('/api/gestion/formatos').auth(token(role), { type: 'bearer' }).expect(200);
     await request(app.getHttpServer()).get('/api/gestion/formatos/1/descargar').auth(token(role), { type: 'bearer' }).expect('Content-Type', /application\/pdf/).expect(200);
+  });
+
+  it('requiere autenticación para consultar dependencias', async () => {
+    await request(app.getHttpServer()).get('/api/gestion/formatos/dependencias').expect(401);
+  });
+  it('rechaza un rol no autorizado', async () => {
+    await request(app.getHttpServer()).get('/api/gestion/formatos/dependencias').auth(token('administrador financiero'), { type: 'bearer' }).expect(403);
+  });
+  it.each(['administrador', 'asesor', 'auxiliar administrativo'])('permite consultar dependencias a %s sin capturar la ruta :id', async role => {
+    const response = await request(app.getHttpServer()).get('/api/gestion/formatos/dependencias').auth(token(role), { type: 'bearer' }).expect(200);
+    expect(response.body).toEqual([{ id: 14, nombre: 'IMSS' }]);
+    expect(service.findDependencias).toHaveBeenCalled();
+    expect(service.findOne).not.toHaveBeenCalled();
+  });
+  it('conserva dependencia_id en los filtros de formatos y biblioteca', async () => {
+    for (const path of ['/api/gestion/formatos', '/api/gestion/formatos/biblioteca']) {
+      await request(app.getHttpServer()).get(path).query({ dependencia_id: 14 }).auth(token('asesor'), { type: 'bearer' }).expect(200);
+    }
+    expect(service.findAll).toHaveBeenCalledWith(expect.objectContaining({ dependencia_id: 14 }));
+    expect(service.findBiblioteca).toHaveBeenCalledWith(expect.objectContaining({ dependencia_id: 14 }));
   });
 });

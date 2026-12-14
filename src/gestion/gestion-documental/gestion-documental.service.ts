@@ -270,7 +270,12 @@ export class GestionDocumentalService {
     await this.assertAsignacionActiva(clienteId, user.id);
     const tipo = await this.prisma.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id } });
     if (!tipo) throw new BadRequestException('El tipo de documento no existe');
-    return this.prisma.envios_documento.create({ data: { cliente_id: clienteId, tarea_id: tareaId, titulo: dto.titulo, tipo_documento_id: dto.tipo_documento_id, creado_por: user.id } });
+    try {
+      return await this.prisma.envios_documento.create({ data: { cliente_id: clienteId, tarea_id: tareaId, titulo: dto.titulo, tipo_documento_id: dto.tipo_documento_id, creado_por: user.id } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') throw new ConflictException('Una relación del envío ya no está disponible');
+      throw error;
+    }
   }
 
   async updateEnvio(envioId: string, dto: UpdateEnvioDto, user: CurrentUser) {
@@ -284,10 +289,10 @@ export class GestionDocumentalService {
 
       const envio = await tx.envios_documento.findFirst({
         where: { id: envioId, creado_por: user.id },
-        select: { id: true, cliente_id: true, documento_cliente_id: true, estatus_envio_documento: { select: { es_final: true } } },
+        select: { id: true, cliente_id: true, documento_cliente_id: true, eliminado_en: true, cerrado_en: true, estatus_envio_documento: { select: { es_final: true } } },
       });
       if (!envio) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
-      if (envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) {
+      if (envio.eliminado_en || envio.cerrado_en || envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) {
         throw new ConflictException('El envío ya está cerrado y no admite cambios de metadatos');
       }
 
@@ -320,6 +325,9 @@ export class GestionDocumentalService {
           tipo_documento: { select: { id: true, nombre: true } },
         },
       });
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') throw new ConflictException('Una relación del envío ya no está disponible');
+      throw error;
     });
   }
 
@@ -327,11 +335,11 @@ export class GestionDocumentalService {
     this.requireAuxiliar(user);
     const envio = await this.prisma.envios_documento.findFirst({
       where: { id: envioId, creado_por: user.id },
-      select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, estatus_envio_documento: { select: { es_final: true } } },
+      select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, eliminado_en: true, estatus_envio_documento: { select: { es_final: true } } },
     });
     if (!envio) throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
     // Una vez validado (documento incorporado) o cerrado, el envío conserva su historial y no admite más versiones.
-    if (envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) throw new ConflictException('El envío ya está cerrado y no admite nuevas versiones');
+    if (envio.eliminado_en || envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) throw new ConflictException('El envío ya está cerrado y no admite nuevas versiones');
     // Los envíos con tarea conservan la validación de pertenencia y disponibilidad de la tarea.
     if (envio.tarea_id) {
       const tarea = await this.prisma.tareas_auxiliar.findFirst({ where: { id: envio.tarea_id, auxiliar_id: user.id, estatus: { notIn: ['validada', 'cancelada'] } }, select: { id: true } });
@@ -342,13 +350,28 @@ export class GestionDocumentalService {
     validarDocumento(file);
     const archivo_path = await this.storage.save(file);
     try {
-      const latest = await this.prisma.versiones_documento.aggregate({ where: { envio_id: envioId }, _max: { numero_version: true } });
-      const version = await this.prisma.versiones_documento.create({ data: { envio_id: envioId, numero_version: (latest._max.numero_version ?? 0) + 1, archivo_path, subido_por: user.id, nombre_archivo_original: file.originalname, mime_type: file.mimetype } });
-      const pendiente = await this.prisma.estatus_envio_documento.findUnique({ where: { nombre: 'Pendiente' } });
-      if (pendiente) await this.prisma.envios_documento.update({ where: { id: envioId }, data: { estatus_id: pendiente.id, actualizado_en: new Date(), cerrado_en: null } });
-      // Solo los envíos vinculados a una tarea modifican su estado.
-      if (envio.tarea_id) await this.prisma.tareas_auxiliar.update({ where: { id: envio.tarea_id }, data: { estatus: 'en_revision' } });
-      return version;
+      return await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM envios_documento WHERE id = ${envioId}::uuid FOR UPDATE`;
+        if (!locked.length) throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
+        const actual = await tx.envios_documento.findFirst({
+          where: { id: envioId, creado_por: user.id },
+          select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, eliminado_en: true, cerrado_en: true, estatus_envio_documento: { select: { es_final: true } } },
+        });
+        if (!actual) throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
+        if (actual.eliminado_en || actual.cerrado_en || actual.documento_cliente_id || actual.estatus_envio_documento.es_final) throw new ConflictException('El envío ya está cerrado y no admite nuevas versiones');
+        if (actual.tarea_id && !await tx.tareas_auxiliar.findFirst({ where: { id: actual.tarea_id, auxiliar_id: user.id, estatus: { notIn: ['validada', 'cancelada'] } }, select: { id: true } })) {
+          throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
+        }
+        if (!await tx.cliente_auxiliares.findFirst({ where: { cliente_id: actual.cliente_id, auxiliar_id: user.id, activo: true }, select: { id: true } })) {
+          throw new ForbiddenException('No tienes una asignación activa para este cliente');
+        }
+        const latest = await tx.versiones_documento.aggregate({ where: { envio_id: envioId }, _max: { numero_version: true } });
+        const version = await tx.versiones_documento.create({ data: { envio_id: envioId, numero_version: (latest._max.numero_version ?? 0) + 1, archivo_path, subido_por: user.id, nombre_archivo_original: file.originalname, mime_type: file.mimetype } });
+        const pendiente = await tx.estatus_envio_documento.findUnique({ where: { nombre: 'Pendiente' } });
+        if (pendiente) await tx.envios_documento.update({ where: { id: envioId }, data: { estatus_id: pendiente.id, actualizado_en: new Date(), cerrado_en: null } });
+        if (actual.tarea_id) await tx.tareas_auxiliar.update({ where: { id: actual.tarea_id }, data: { estatus: 'en_revision' } });
+        return version;
+      });
     } catch (error) { await this.storage.remove(archivo_path); throw error; }
   }
 

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { CurrentUser as CurrentUserDecorator } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -12,6 +12,7 @@ import { RevisarEnvioDto } from './dto/revisar-envio.dto';
 import { GuardarObservacionesEnvioDto } from './dto/guardar-observaciones-envio.dto';
 import { UpdateAsignacionDto } from './dto/update-asignacion.dto';
 import { UpdateTareaEstadoDto } from './dto/update-tarea-estado.dto';
+import { UpdateTareaDto } from './dto/update-tarea.dto';
 import { GestionAuxiliaresService } from './gestion-auxiliares.service';
 import type { CurrentUser } from './gestion-auxiliares.service';
 @Controller('gestion/auxiliares')
@@ -54,6 +55,31 @@ export class GestionAuxiliaresController {
   @Roles('asesor', 'auxiliar administrativo')
   findTareas(@Query() query: QueryTareasDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.findTareas(query, user); }
 
+  @Patch('tareas/:id')
+  @Roles('asesor')
+  @ApiOperation({ summary: 'Editar título, instrucciones o etapa de una tarea propia' })
+  @ApiOkResponse({ description: 'Tarea actualizada sin cambiar su estado ni sus envíos.', schema: { type: 'object', required: ['id', 'cliente_id', 'auxiliar_id', 'titulo', 'instrucciones', 'etapa_tramite_id', 'estatus'], properties: { id: { type: 'string', format: 'uuid' }, cliente_id: { type: 'string', format: 'uuid' }, auxiliar_id: { type: 'string', format: 'uuid' }, titulo: { type: 'string' }, instrucciones: { type: 'string' }, etapa_tramite_id: { type: 'string', format: 'uuid', nullable: true }, estatus: { type: 'string' } } } })
+  @ApiBadRequestResponse({ description: 'UUID, cuerpo, texto o etapa inválidos.' })
+  @ApiUnauthorizedResponse({ description: 'JWT ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Rol sin permiso.' })
+  @ApiNotFoundResponse({ description: 'Tarea inexistente o fuera del alcance del asesor.' })
+  @ApiConflictResponse({ description: 'El estado de la tarea impide editarla.' })
+  updateTarea(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTareaDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.updateTarea(id, dto, user); }
+
+  @Delete('tareas/:id')
+  @Roles('asesor')
+  @ApiOperation({ summary: 'Eliminar una tarea propia sin envíos asociados' })
+  @ApiOkResponse({ description: 'Tarea eliminada.', schema: { type: 'object', required: ['id', 'eliminada'], properties: { id: { type: 'string', format: 'uuid' }, eliminada: { type: 'boolean', enum: [true] } } } })
+  @ApiBadRequestResponse({ description: 'UUID o cuerpo inválido.' })
+  @ApiUnauthorizedResponse({ description: 'JWT ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Rol sin permiso.' })
+  @ApiNotFoundResponse({ description: 'Tarea inexistente o fuera del alcance del asesor.' })
+  @ApiConflictResponse({ description: 'Tarea en estado final o con envíos asociados.' })
+  deleteTarea(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown> | undefined, @CurrentUserDecorator() user: CurrentUser) {
+    if (body !== undefined && (body === null || Array.isArray(body) || typeof body !== 'object' || Object.keys(body).length > 0)) throw new BadRequestException('La eliminación de tareas no admite propiedades');
+    return this.service.deleteTarea(id, user);
+  }
+
   @Patch('tareas/:id/estado')
   @Roles('asesor', 'auxiliar administrativo')
   updateEstado(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTareaEstadoDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.updateEstadoTarea(id, dto.estatus, user); }
@@ -64,7 +90,13 @@ export class GestionAuxiliaresController {
 
   @Patch('envios/:id/revision')
   @Roles('asesor')
-  revisar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RevisarEnvioDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.revisarEnvio(id, dto.resultado, dto.comentario ?? dto.observacion, user); }
+  @ApiOperation({ summary: 'Validar, rechazar o cancelar un envío documental' })
+  @ApiOkResponse({ description: 'Para cancelado: { id, estatus: "Cancelado", cerrado_en }. Validado y no_validado conservan su respuesta actual.' })
+  @ApiBadRequestResponse({ description: 'Resultado o cuerpo inválido.' })
+  @ApiConflictResponse({ description: 'Envío cerrado, cancelado, validado o incorporado.' })
+  revisar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RevisarEnvioDto, @CurrentUserDecorator() user: CurrentUser) {
+    return this.service.revisarEnvio(id, dto.resultado, dto.resultado === 'cancelado' ? undefined : dto.comentario ?? dto.observacion, user);
+  }
 
   @Patch('envios/:id/observaciones')
   @Roles('asesor')

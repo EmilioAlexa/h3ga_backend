@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { GestionDocumentalService } from './gestion-documental.service';
 
+function simularTransaccionVersion(prisma: any) {
+  prisma.$queryRaw = jest.fn().mockResolvedValue([{ id: 'e1' }]);
+  prisma.$transaction = jest.fn().mockImplementation((callback: (tx: any) => Promise<unknown>) => callback(prisma));
+}
+
 describe('GestionDocumentalService', () => {
   const asesor = { id: 'asesor', roles: { nombre: 'asesor' } };
   const auxiliar = { id: 'auxiliar', roles: { nombre: 'auxiliar administrativo' } };
@@ -176,16 +181,17 @@ describe('GestionDocumentalService', () => {
 
   it('carga una versión en un envío sin tarea sin consultar ni actualizar tareas', async () => {
     const prisma = {
-      envios_documento: { findFirst: jest.fn().mockResolvedValue({ id: 'e1', cliente_id: 'c1', tarea_id: null }), update: jest.fn().mockResolvedValue({}) },
+      envios_documento: { findFirst: jest.fn().mockResolvedValue({ id: 'e1', cliente_id: 'c1', tarea_id: null, estatus_envio_documento: { es_final: false } }), update: jest.fn().mockResolvedValue({}) },
       cliente_auxiliares: { findFirst: jest.fn().mockResolvedValue({ id: 'a' }) },
       versiones_documento: { aggregate: jest.fn().mockResolvedValue({ _max: { numero_version: 1 } }), create: jest.fn().mockResolvedValue({ id: 'v2', numero_version: 2 }) },
       estatus_envio_documento: { findUnique: jest.fn().mockResolvedValue({ id: 2 }) },
       tareas_auxiliar: { findFirst: jest.fn(), update: jest.fn() },
     };
+    simularTransaccionVersion(prisma);
     const storage = { save: jest.fn().mockResolvedValue('clave.pdf'), remove: jest.fn() };
     const service = new GestionDocumentalService(prisma as any, storage as any);
     await expect(service.addVersion('e1', archivo, auxiliar)).resolves.toEqual({ id: 'v2', numero_version: 2 });
-    expect(prisma.envios_documento.findFirst).toHaveBeenCalledWith({ where: { id: 'e1', creado_por: auxiliar.id }, select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, estatus_envio_documento: { select: { es_final: true } } } });
+    expect(prisma.envios_documento.findFirst).toHaveBeenCalledWith({ where: { id: 'e1', creado_por: auxiliar.id }, select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, eliminado_en: true, estatus_envio_documento: { select: { es_final: true } } } });
     expect(prisma.cliente_auxiliares.findFirst).toHaveBeenCalledWith({ where: { cliente_id: 'c1', auxiliar_id: auxiliar.id, activo: true }, select: { id: true } });
     expect(storage.save).toHaveBeenCalledWith(archivo);
     expect(prisma.versiones_documento.create).toHaveBeenCalledWith({ data: { envio_id: 'e1', numero_version: 2, archivo_path: 'clave.pdf', subido_por: auxiliar.id, nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf' } });
@@ -196,18 +202,39 @@ describe('GestionDocumentalService', () => {
 
   it('conserva la validación y el cambio de estado de la tarea en envíos con tarea', async () => {
     const prisma = {
-      envios_documento: { findFirst: jest.fn().mockResolvedValue({ id: 'e1', cliente_id: 'c1', tarea_id: 't1' }), update: jest.fn().mockResolvedValue({}) },
+      envios_documento: { findFirst: jest.fn().mockResolvedValue({ id: 'e1', cliente_id: 'c1', tarea_id: 't1', estatus_envio_documento: { es_final: false } }), update: jest.fn().mockResolvedValue({}) },
       tareas_auxiliar: { findFirst: jest.fn().mockResolvedValue({ id: 't1' }), update: jest.fn().mockResolvedValue({}) },
       cliente_auxiliares: { findFirst: jest.fn().mockResolvedValue({ id: 'a' }) },
       versiones_documento: { aggregate: jest.fn().mockResolvedValue({ _max: { numero_version: null } }), create: jest.fn().mockResolvedValue({ id: 'v1' }) },
       estatus_envio_documento: { findUnique: jest.fn().mockResolvedValue(null) },
     };
+    simularTransaccionVersion(prisma);
     const storage = { save: jest.fn().mockResolvedValue('clave.pdf'), remove: jest.fn() };
     const service = new GestionDocumentalService(prisma as any, storage as any);
     await expect(service.addVersion('e1', archivo, auxiliar)).resolves.toEqual({ id: 'v1' });
     expect(prisma.tareas_auxiliar.findFirst).toHaveBeenCalledWith({ where: { id: 't1', auxiliar_id: auxiliar.id, estatus: { notIn: ['validada', 'cancelada'] } }, select: { id: true } });
     expect(prisma.versiones_documento.create).toHaveBeenCalledWith({ data: expect.objectContaining({ numero_version: 1 }) });
     expect(prisma.tareas_auxiliar.update).toHaveBeenCalledWith({ where: { id: 't1' }, data: { estatus: 'en_revision' } });
+  });
+
+  it('retira el archivo nuevo y no reabre el envío si la cancelación gana la carrera', async () => {
+    const pendiente = { id: 'e1', cliente_id: 'c1', tarea_id: null, estatus_envio_documento: { es_final: false } };
+    const cancelado = { ...pendiente, cerrado_en: new Date(), estatus_envio_documento: { es_final: true } };
+    const prisma = {
+      envios_documento: { findFirst: jest.fn().mockResolvedValueOnce(pendiente).mockResolvedValueOnce(cancelado), update: jest.fn() },
+      cliente_auxiliares: { findFirst: jest.fn().mockResolvedValue({ id: 'a' }) },
+      versiones_documento: { aggregate: jest.fn(), create: jest.fn() },
+      estatus_envio_documento: { findUnique: jest.fn() },
+      tareas_auxiliar: { findFirst: jest.fn(), update: jest.fn() },
+    };
+    simularTransaccionVersion(prisma);
+    const storage = { save: jest.fn().mockResolvedValue('nuevo.pdf'), remove: jest.fn().mockResolvedValue(undefined) };
+    const service = new GestionDocumentalService(prisma as any, storage as any);
+    await expect(service.addVersion('e1', archivo, auxiliar)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.versiones_documento.create).not.toHaveBeenCalled();
+    expect(prisma.envios_documento.update).not.toHaveBeenCalled();
+    expect(storage.remove).toHaveBeenCalledWith('nuevo.pdf');
   });
 
   it('valida el archivo antes de guardarlo y no llama al almacenamiento si es inválido', async () => {
@@ -221,10 +248,13 @@ describe('GestionDocumentalService', () => {
 
   it('retira solo el archivo recién guardado si falla el registro de la versión', async () => {
     const prisma = {
-      envios_documento: { findFirst: jest.fn().mockResolvedValue({ id: 'e1', cliente_id: 'c1', tarea_id: null }) },
+      envios_documento: { findFirst: jest.fn().mockResolvedValue({ id: 'e1', cliente_id: 'c1', tarea_id: null, estatus_envio_documento: { es_final: false } }) },
       cliente_auxiliares: { findFirst: jest.fn().mockResolvedValue({ id: 'a' }) },
       versiones_documento: { aggregate: jest.fn().mockResolvedValue({ _max: { numero_version: 2 } }), create: jest.fn().mockRejectedValue(new Error('db')) },
+      estatus_envio_documento: { findUnique: jest.fn() },
+      tareas_auxiliar: { findFirst: jest.fn(), update: jest.fn() },
     };
+    simularTransaccionVersion(prisma);
     const storage = { save: jest.fn().mockResolvedValue('clave.pdf'), remove: jest.fn() };
     const service = new GestionDocumentalService(prisma as any, storage as any);
     await expect(service.addVersion('e1', archivo, auxiliar)).rejects.toThrow('db');

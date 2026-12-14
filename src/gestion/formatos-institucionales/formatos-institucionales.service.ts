@@ -15,6 +15,14 @@ export class FormatosInstitucionalesService {
   private readonly logger = new Logger(FormatosInstitucionalesService.name);
   constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService) {}
 
+  findDependencias() {
+    return this.prisma.dependencias_formato.findMany({
+      where: { activo: true },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: 'asc' },
+    });
+  }
+
 
 async findAll(query: QueryFormatosDto, esBiblioteca: boolean = false) {
   const {
