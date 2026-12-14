@@ -1,11 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { DIAS_ANTES_AVISO, fechaLocal, Reloj } from '../../common/fechas';
 import { Prisma } from '../../generated/prisma/client';
-import { alcanceClientes, CLIENTE_NO_PAUSADO, UsuarioAvisos } from './alcance-clientes';
+import { alcanceClientes, CLIENTE_NO_PAUSADO, ROL_ASESOR, ROL_AUXILIAR, UsuarioAvisos } from './alcance-clientes';
 import { alertaDe, ESTATUS_EVENTO_CON_AVISO, ESTATUS_SIN_AVISO } from './alerta';
 import { AvisoRespuesta } from './dto/aviso-respuesta.dto';
 import { ListarAvisosQueryDto } from './dto/listar-avisos-query.dto';
+
+export const SOLO_ASESOR_Y_AUXILIAR_AVISOS = 'Solo el asesor y el auxiliar administrativo pueden marcar avisos como atendidos.';
 
 const FECHA_ETAPA = Prisma.raw('et.fecha_compromiso');
 const FECHA_EVENTO = Prisma.raw('ev.fecha');
@@ -60,6 +62,8 @@ export class AvisosService {
   // Marca el aviso como atendido por el usuario. Si ya estaba atendido conserva quién y cuándo lo hizo
   // primero (el UPDATE solo toca avisos pendientes, así que dos atenciones simultáneas no se pisan).
   async atender(usuario: UsuarioAvisos, avisoId: string): Promise<AvisoRespuesta> {
+    // El controlador ya limita el rol; aquí también (el alcance deja VER al administrador, pero él no atiende).
+    if (![ROL_ASESOR, ROL_AUXILIAR].includes(usuario.roles?.nombre ?? '')) throw new ForbiddenException(SOLO_ASESOR_Y_AUXILIAR_AVISOS);
     const aviso = await this.obtenerAviso(usuario, avisoId);
     if (!aviso.atendido) {
       await this.prisma.avisos.updateMany({

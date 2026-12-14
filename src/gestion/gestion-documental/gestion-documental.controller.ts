@@ -69,7 +69,7 @@ export class GestionDocumentalController {
   @ApiOperation({ summary: 'RF-28 — Incorporar documento general o de modalidad seleccionada' })
   @UseInterceptors(FileInterceptor('archivo', { storage: memoryStorage(), limits: { fileSize: LIMITE_DOCUMENTO } }))
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', required: ['archivo', 'tipo_documento_id'], properties: { archivo: { type: 'string', format: 'binary' }, tipo_documento_id: { type: 'integer' }, etapa_tramite_id: { type: 'string', format: 'uuid' }, observaciones: { type: 'string', maxLength: 4000 }, numero_referencia: { type: 'string', maxLength: 200 } } } })
+  @ApiBody({ schema: { type: 'object', required: ['archivo', 'tipo_documento_id'], properties: { archivo: { type: 'string', format: 'binary' }, tipo_documento_id: { type: 'integer' }, etapa_tramite_id: { type: 'string', format: 'uuid' }, observaciones: { type: 'string', maxLength: 4000 }, numero_referencia: { type: 'string', description: 'Ignorado: el folio AA-MM-NNN lo genera el servidor.', maxLength: 200 } } } })
   @ApiCreatedResponse({ description: 'Metadatos del documento creado, sin rutas internas.' })
   @ApiPayloadTooLargeResponse({ description: 'Máximo 10 MiB.' })
   cargarDocumento(@Param('clienteId', ParseUUIDPipe) clienteId: string, @Body() dto: CargarDocumentoDto, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUserDecorator() user: CurrentUser) { return this.service.cargarDocumento(clienteId, dto, file, user); }

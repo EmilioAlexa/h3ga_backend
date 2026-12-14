@@ -127,12 +127,12 @@ function regimenes(ley: string | null): { imss: string; issste: string } {
 }
 
 const DOCUMENTOS = {
-  acta: 'Acta de Nacimiento',
-  curp: 'CURP',
-  ine: 'INE',
-  rfc: 'RFC',
-  comprobanteDomicilio: 'Comprobante de Domicilio',
-  constanciaSemanas: 'Constancia de Semanas Cotizadas (IMSS)',
+  acta: 'Acta de nacimiento certificada',
+  curp: 'CURP actualizada',
+  ine: 'Identificación oficial vigente (INE)',
+  rfc: 'RFC / constancia de situación fiscal',
+  comprobanteDomicilio: 'Comprobante de domicilio reciente',
+  constanciaSemanas: 'Constancia de semanas cotizadas IMSS',
 } as const;
 
 // Filas fijas de la sección 4 y el tipo de corrección que va en cada una.

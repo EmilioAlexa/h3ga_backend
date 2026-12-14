@@ -18,11 +18,12 @@ const aplicacion = { id: 'app', cliente_id: clienteId, diagnostico_especializado
 function fixture() {
   const db = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: clienteId }]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(),
     clientes: { findFirst: jest.fn().mockResolvedValue({ id: clienteId }) },
     modalidades_aplicacion: { findMany: jest.fn().mockResolvedValue([aplicacion]) },
     etapas_tramite: { findMany: jest.fn().mockResolvedValue([{ id: etapaId }]) },
-    tipo_documento: { findUnique: jest.fn().mockResolvedValue({ id: 1 }) },
+    tipo_documento: { findFirst: jest.fn().mockResolvedValue({ id: 1, nombre: 'Acta de nacimiento certificada' }) },
     documentos_clientes: {
       findMany: jest.fn().mockResolvedValue([documentoPublico]),
       findFirst: jest.fn().mockResolvedValue(documento),
@@ -64,7 +65,7 @@ describe('Documentos propios de Modalidades', () => {
     await expect(noSeleccionada.service.cargarDocumento(clienteId, modalidad, { tipo_documento_id: 1 }, archivo, asesor)).rejects.toBeInstanceOf(ConflictException);
     const sinEtapa = fixture(); sinEtapa.db.etapas_tramite.findMany.mockResolvedValue([]);
     await expect(sinEtapa.service.cargarDocumento(clienteId, modalidad, { tipo_documento_id: 1 }, archivo, asesor)).rejects.toBeInstanceOf(NotFoundException);
-    const sinTipo = fixture(); sinTipo.db.tipo_documento.findUnique.mockResolvedValue(null);
+    const sinTipo = fixture(); sinTipo.db.tipo_documento.findFirst.mockResolvedValue(null);
     await expect(sinTipo.service.cargarDocumento(clienteId, modalidad, { tipo_documento_id: 1 }, archivo, asesor)).rejects.toBeInstanceOf(BadRequestException);
   });
 

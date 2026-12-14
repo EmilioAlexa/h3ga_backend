@@ -119,11 +119,11 @@ describe('construirModeloF0: documentación inicial (sección 2)', () => {
     const { documentos } = construirModeloF0(
       datos({
         documentos: [
-          { tipo: 'Acta de Nacimiento', estatus: 'si', numero_referencia: null },
-          { tipo: 'CURP', estatus: 'por_confirmar', numero_referencia: null },
-          { tipo: 'INE', estatus: 'no', numero_referencia: null },
+          { tipo: 'Acta de nacimiento certificada', estatus: 'si', numero_referencia: null },
+          { tipo: 'CURP actualizada', estatus: 'por_confirmar', numero_referencia: null },
+          { tipo: 'Identificación oficial vigente (INE)', estatus: 'no', numero_referencia: null },
           {
-            tipo: 'Constancia de Semanas Cotizadas (IMSS)',
+            tipo: 'Constancia de semanas cotizadas IMSS',
             estatus: 'si',
             numero_referencia: 'F-123',
           },

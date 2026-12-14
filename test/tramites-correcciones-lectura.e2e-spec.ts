@@ -8,7 +8,7 @@ import { BaseTramites, iniciarBase } from './tramites-base';
 jest.setTimeout(180_000);
 
 const NSS = 'Unificación de NSS (Duplicidad / Multiplicidad)';
-const DOC_NSS = 'Certificación de regularización y/o corrección de datos personales del asegurado (IMSS)';
+const DOC_NSS = 'Certificación de regularización de datos personales';
 const DOC_CONSTANCIA = 'Constancia de Aclaración de Semanas Cotizadas (IMSS)';
 const DOC_REINTEGRO = 'Solicitud de Reintegro de Recursos (AFORE)';
 
@@ -122,7 +122,7 @@ describe('Trámites: lectura de correcciones con PostgreSQL de pruebas', () => {
       await sembrarF1(id, dueno, 'si');
       const docs = (l: Listado) => l.clientes[0].fases.map((f) => f.documentos_cargados);
       expect(docs(await listado(t))).toEqual([null, 0, 0]);
-      for (const tipo of [DOC_NSS, DOC_NSS, DOC_CONSTANCIA, DOC_REINTEGRO, DOC_REINTEGRO, DOC_REINTEGRO, 'CURP', 'Constancia de Semanas Cotizadas (IMSS)']) {
+      for (const tipo of [DOC_NSS, DOC_NSS, DOC_CONSTANCIA, DOC_REINTEGRO, DOC_REINTEGRO, DOC_REINTEGRO, 'CURP actualizada', 'Constancia de semanas cotizadas IMSS']) {
         await sembrarDocumento(id, tipo, dueno);
       }
       expect(docs(await listado(t))).toEqual([null, 2, 4]);

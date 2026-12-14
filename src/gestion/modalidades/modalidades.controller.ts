@@ -86,7 +86,7 @@ export class ModalidadesController {
   @ApiParam({ name: 'modalidad', enum: [...MODALIDADES] })
   @UseInterceptors(FileInterceptor('archivo', { storage: memoryStorage(), limits: { fileSize: LIMITE_DOCUMENTO_MODALIDAD } }))
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', required: ['archivo', 'tipo_documento_id'], properties: { archivo: { type: 'string', format: 'binary' }, tipo_documento_id: { type: 'integer', minimum: 1, maximum: 32767 }, observaciones: { type: 'string', maxLength: 4000 }, numero_referencia: { type: 'string', maxLength: 200 } } } })
+  @ApiBody({ schema: { type: 'object', required: ['archivo', 'tipo_documento_id'], properties: { archivo: { type: 'string', format: 'binary' }, tipo_documento_id: { type: 'integer', minimum: 1, maximum: 32767 }, observaciones: { type: 'string', maxLength: 4000 }, numero_referencia: { type: 'string', description: 'Ignorado: el folio AA-MM-NNN lo genera el servidor.', maxLength: 200 } } } })
   @ApiCreatedResponse({ schema: documentoModalidadSchema, description: 'Metadatos del documento creado; sin clave de almacenamiento.' })
   @ApiPayloadTooLargeResponse({ description: 'Archivo mayor a 10 MiB.' })
   @ApiServiceUnavailableResponse({ description: 'No se pudo confirmar la limpieza tras un fallo de persistencia.' })
