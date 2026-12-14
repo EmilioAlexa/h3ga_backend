@@ -518,6 +518,47 @@ describeFuncional('Gestión Documental funcional contra PostgreSQL real', () => 
     expect((await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: documento.id } })).estatus).toBe('si');
   });
 
+  it('cancela después de observaciones y una corrección, conservando tarea, versiones y archivos', async () => {
+    const clienteId = await crearCliente(asesorId, 'cancelacion', 'Elena', 'Mora');
+    await asignar(clienteId);
+    const tarea = await post(asesor, '/api/gestion/auxiliares/tareas', {
+      cliente_id: clienteId, auxiliar_id: auxiliarId,
+      titulo: 'Revisar constancia corregida', instrucciones: 'Comprueba la constancia antes de incorporarla.',
+    }).expect(201);
+    tareaIds.push(tarea.body.id);
+    const envio = await post(auxiliar, '/api/gestion/documental/envios', {
+      tarea_id: tarea.body.id, titulo: 'Constancia corregida', tipo_documento_id: TIPO_ACUMULABLE,
+    }).expect(201);
+    envioIds.push(envio.body.id);
+    const original = await nuevaVersion(auxiliar, envio.body.id, PDF_A, 'constancia-original.pdf').expect(201);
+    await patch(asesor, `/api/gestion/auxiliares/envios/${envio.body.id}/observaciones`, {
+      comentario: 'Falta la firma en la primera versión',
+    }).expect(200);
+    const corregida = await nuevaVersion(auxiliar, envio.body.id, PDF_B, 'constancia-corregida.pdf').expect(201);
+    const tareaAntes = await prisma.tareas_auxiliar.findUniqueOrThrow({ where: { id: tarea.body.id } });
+    const versionesAntes = await prisma.versiones_documento.findMany({ where: { envio_id: envio.body.id }, orderBy: { numero_version: 'asc' } });
+
+    const cancelacion = await revisarEnvio(envio.body.id, { resultado: 'cancelado' }).expect(200);
+    expect(cancelacion.body).toMatchObject({ id: envio.body.id, estatus: 'Cancelado' });
+    const guardado = await prisma.envios_documento.findUniqueOrThrow({ where: { id: envio.body.id }, include: { estatus_envio_documento: true } });
+    expect(guardado.estatus_envio_documento.nombre).toBe('Cancelado');
+    expect(guardado.cerrado_en).not.toBeNull();
+    expect(guardado.documento_cliente_id).toBeNull();
+    expect(await prisma.tareas_auxiliar.findUniqueOrThrow({ where: { id: tarea.body.id } })).toEqual(tareaAntes);
+    expect(await prisma.versiones_documento.findMany({ where: { envio_id: envio.body.id }, orderBy: { numero_version: 'asc' } })).toEqual(versionesAntes);
+    expect(versionesAntes.map((v) => v.id)).toEqual([original.body.id, corregida.body.id]);
+    expect(versionesAntes[0].comentario).toBe('Falta la firma en la primera versión');
+    expect(await existeClave(original.body.archivo_path)).toBe(true);
+    expect(await existeClave(corregida.body.archivo_path)).toBe(true);
+    const historial = await getJson(auxiliar, `/api/gestion/documental/envios/${envio.body.id}/versiones`).expect(200);
+    expect(historial.body).toHaveLength(2);
+    await auth(api().get(`/api/gestion/documental/versiones/${original.body.id}/descargar`), auxiliar).expect(200);
+    await auth(api().get(`/api/gestion/documental/versiones/${corregida.body.id}/descargar`), auxiliar).expect(200);
+    await revisarEnvio(envio.body.id, { resultado: 'cancelado' }).expect(409);
+    await nuevaVersion(auxiliar, envio.body.id, PDF_C, 'intento-tercera-version.pdf').expect(409);
+    await patch(auxiliar, `/api/gestion/documental/envios/${envio.body.id}`, { titulo: 'Intento de edición' }).expect(409);
+  }, 60_000);
+
   it('mantiene la compatibilidad del contrato de revisión con los errores esperados', async () => {
     // Sin JWT: 401.
     await api().patch(`/api/clientes/${cRevision}/documentos/${randomUUID()}`).send({ estatus: 'si' }).expect(401);
