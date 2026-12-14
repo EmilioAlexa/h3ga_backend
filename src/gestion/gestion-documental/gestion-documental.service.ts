@@ -272,7 +272,7 @@ export class GestionDocumentalService {
 
   async updateEnvio(envioId: string, dto: UpdateEnvioDto, user: CurrentUser) {
     this.requireAuxiliar(user);
-    if (Object.keys(dto).length === 0) throw new BadRequestException('Se requiere al menos un campo para actualizar');
+    if (dto.titulo === undefined && dto.tipo_documento_id === undefined && dto.tarea_id === undefined) throw new BadRequestException('Se requiere al menos un campo para actualizar');
 
     return this.prisma.$transaction(async (tx) => {
       // Revisión/cierre usa el mismo bloqueo para serializar la edición con el cambio de estado final.
