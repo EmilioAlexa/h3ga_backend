@@ -12,7 +12,7 @@ describe('create scheduled obligations without payment side effects', () => {
   beforeEach(() => {
     tx = {
       contratos: { findUnique: jest.fn().mockResolvedValue({
-        id: 'contrato', asesor_id: advisor.id, servicios: { codigo_folio: 'APD' },
+        id: 'contrato', asesor_id: advisor.id, servicios: { codigo_folio: 'APD' }, estados_contratos: { nombre: 'Activo' },
       }) },
       tipos_cobro: { findUnique: jest.fn().mockResolvedValue({
         id: 2, activo: true, nombre: 'Penalización',
@@ -38,7 +38,14 @@ describe('create scheduled obligations without payment side effects', () => {
         numero_pago: 2, monto_esperado: null, fecha_vencimiento: due, periodo: due,
       }),
     }));
-    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.calls[0][0].sql).toContain('FOR UPDATE');
+  });
+
+  it.each(['Finalizado', 'Cancelado', 'Borrador'])('rechaza una obligación nueva con contrato %s', async (nombre) => {
+    tx.contratos.findUnique.mockResolvedValue({ id: 'contrato', asesor_id: advisor.id,
+      servicios: { codigo_folio: 'APD' }, estados_contratos: { nombre } });
+    await expect(service.create(basic, admin)).rejects.toMatchObject({ status: 409 });
+    expect(tx.pagos_programados.create).not.toHaveBeenCalled();
   });
 
   it('rejects explicit zero as an expected amount but accepts an omitted amount', async () => {
@@ -73,7 +80,7 @@ describe('create scheduled obligations without payment side effects', () => {
 
   it('rejects missing motive, a non-APD penalty and an advisor outside their contract scope', async () => {
     await expect(service.create({ ...known, tipo_cobro_id: 2 }, admin)).rejects.toMatchObject({ status: 400 });
-    tx.contratos.findUnique.mockResolvedValue({ id: 'contrato', asesor_id: 'otro', servicios: { codigo_folio: 'M10' } });
+    tx.contratos.findUnique.mockResolvedValue({ id: 'contrato', asesor_id: 'otro', servicios: { codigo_folio: 'M10' }, estados_contratos: { nombre: 'Activo' } });
     await expect(service.create({ ...known, tipo_cobro_id: 2, motivo_penalizacion: 'Motivo' }, admin)).rejects.toMatchObject({ status: 400 });
     await expect(service.create(basic, advisor)).rejects.toMatchObject({ status: 404 });
     expect(tx.pagos_programados.create).not.toHaveBeenCalled();

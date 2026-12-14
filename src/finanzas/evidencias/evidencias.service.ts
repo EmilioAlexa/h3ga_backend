@@ -124,9 +124,10 @@ export class EvidenciasService {
       select: { id: true },
     });
 
+    const hash = createHash('sha256').update(validated.buffer).digest('hex');
     const key = await this.storage.save(validated.buffer, validated.contentType);
     try {
-      const evidence = await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "pagos" WHERE "id" = ${pago.id}::uuid FOR UPDATE`,
         );
@@ -156,7 +157,16 @@ export class EvidenciasService {
         if ((latestCorrection?.id ?? null) !== (correctionAtStart?.id ?? null)) {
           throw new ConflictException('El pago se corrigió durante la carga de evidencia');
         }
-        return tx.evidencias_pago.create({
+        const existing = await tx.evidencias_pago.findFirst({
+          where: {
+            pago_id: pago.id, tipo_evidencia_id: evidenceType.id, hash_archivo: hash,
+            vigente: true, correccion_origen_id: latestCorrection?.id ?? null,
+          },
+          select: evidenceSelect,
+          orderBy: [{ fecha_carga: 'asc' }, { id: 'asc' }],
+        });
+        if (existing) return { evidence: existing, reused: true };
+        const evidence = await tx.evidencias_pago.create({
           data: {
             pago_id: pago.id,
             tipo_evidencia_id: evidenceType.id,
@@ -164,22 +174,27 @@ export class EvidenciasService {
             nombre_original: validated.originalName,
             tipo_archivo: validated.contentType,
             tamano_bytes: validated.size,
-            hash_archivo: createHash('sha256').update(validated.buffer).digest('hex'),
+            hash_archivo: hash,
             subido_por: usuario.id,
             correccion_origen_id: latestCorrection?.id ?? null,
           },
           select: evidenceSelect,
         });
+        return { evidence, reused: false };
       });
-      return publicEvidence(evidence);
+      if (result.reused) await this.discardUpload(key);
+      return publicEvidence(result.evidence);
     } catch (error) {
-      try {
-        await this.storage.delete(key);
-      } catch {
-        // Do not include file names, storage paths, or document contents in logs.
-        this.logger.error('No se pudo compensar una carga sin metadatos en PostgreSQL');
-      }
+      await this.discardUpload(key);
       this.handlePrismaError(error);
+    }
+  }
+
+  private async discardUpload(key: string) {
+    try {
+      await this.storage.delete(key);
+    } catch {
+      this.logger.error('No se pudo compensar una carga sin metadatos en PostgreSQL');
     }
   }
 

@@ -86,6 +86,7 @@ describe('EvidenciasService', () => {
   });
 
   it('stores evidence metadata and derives the required type from payment method', async () => {
+    prisma.evidencias_pago.findFirst.mockResolvedValueOnce(null);
     const response = await service.upload(ids.payment, pdf, {
       id: ids.advisor,
       activo: true,
@@ -168,6 +169,7 @@ describe('EvidenciasService', () => {
   });
 
   it('deletes the just-uploaded object when database metadata creation fails', async () => {
+    prisma.evidencias_pago.findFirst.mockResolvedValueOnce(null);
     prisma.evidencias_pago.create.mockRejectedValue(new Error('database unavailable'));
     await expect(
       service.upload(ids.payment, pdf, {
@@ -181,6 +183,7 @@ describe('EvidenciasService', () => {
 
   it('does not fail the database error when compensation fails, and records the incident', async () => {
     const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    prisma.evidencias_pago.findFirst.mockResolvedValueOnce(null);
     prisma.evidencias_pago.create.mockRejectedValue(new Error('database unavailable'));
     storage.delete.mockRejectedValue(new Error('storage unavailable'));
     await expect(

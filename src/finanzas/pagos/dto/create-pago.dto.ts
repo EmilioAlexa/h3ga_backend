@@ -13,6 +13,13 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreatePagoDto {
+  @ApiPropertyOptional({
+    description: 'UUID v4 de la solicitud. Reutilizar al reintentar el mismo registro.',
+    format: 'uuid',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  solicitud_id?: string;
   @ApiProperty({
     description: 'UUID del contrato relacionado.',
     format: 'uuid',

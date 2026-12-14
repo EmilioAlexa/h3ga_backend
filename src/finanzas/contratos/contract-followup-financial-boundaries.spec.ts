@@ -25,6 +25,7 @@ describe('Followup preserves existing APD collection boundaries', () => {
         findUnique: jest.fn(async () => ({
           id: base.contrato_id,
           asesor_id: actor.id,
+          estados_contratos: { nombre: 'Activo' },
           servicios: { codigo_folio: 'APD' },
         })),
       },

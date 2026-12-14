@@ -348,9 +348,43 @@ export class PagosService {
   async create(dto: CreatePagoDto, usuario: UsuarioAutenticado) {
     this.ensureCanCreate(usuario);
     const monto = this.parseMonto(dto.monto);
+    const data = {
+      contrato_id: dto.contrato_id,
+      pago_programado_id: dto.pago_programado_id ?? null,
+      forma_pago_id: dto.forma_pago_id,
+      monto,
+      fecha_pago: dto.fecha_pago,
+      registrado_por: usuario.id,
+      observaciones: dto.observaciones?.trim() || null,
+      referencia_pago: dto.referencia_pago?.trim() || null,
+      folio_recibo: dto.folio_recibo?.trim() || null,
+      recibido_por: dto.recibido_por ?? null,
+      lugar_recepcion: dto.lugar_recepcion?.trim() || null,
+    };
+    const requestId = dto.solicitud_id?.toLowerCase();
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (requestId) {
+          // PostgreSQL returns void for the advisory lock. Execute it without deserializing a row.
+          await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended('pago:' || ${requestId}, 0))`);
+          const previous = await tx.pagos.findUnique({ where: { id: requestId }, select: pagoSelect });
+          if (previous) {
+            if (usuario.roles.nombre === 'asesor' && previous.contratos.asesor_id !== usuario.id) {
+              throw new NotFoundException('Pago no encontrado');
+            }
+            if (previous.registrado_por !== usuario.id || previous.contrato_id !== data.contrato_id ||
+                previous.pago_programado_id !== data.pago_programado_id || previous.forma_pago_id !== data.forma_pago_id ||
+                !previous.monto.equals(monto) || previous.fecha_pago?.getTime() !== data.fecha_pago.getTime() ||
+                previous.observaciones !== data.observaciones || previous.referencia_pago !== data.referencia_pago ||
+                previous.folio_recibo !== data.folio_recibo || previous.recibido_por !== data.recibido_por ||
+                previous.lugar_recepcion !== data.lugar_recepcion) {
+              throw new ConflictException('La solicitud corresponde a un registro distinto o que ya fue corregido. Consulta el listado de pagos.');
+            }
+            return previous;
+          }
+        }
+
         const [contrato, forma, estadoInicial] = await Promise.all([
           tx.contratos.findUnique({
             where: { id: dto.contrato_id },
@@ -432,20 +466,7 @@ export class PagosService {
         }
 
         const pago = await tx.pagos.create({
-          data: {
-            contrato_id: contrato.id,
-            pago_programado_id: dto.pago_programado_id,
-            forma_pago_id: forma.id,
-            estado_pago_id: estadoInicial.id,
-            monto,
-            fecha_pago: dto.fecha_pago,
-            registrado_por: usuario.id,
-            observaciones: dto.observaciones?.trim() || null,
-            referencia_pago: dto.referencia_pago?.trim() || null,
-            folio_recibo: dto.folio_recibo?.trim() || null,
-            recibido_por: dto.recibido_por,
-            lugar_recepcion: dto.lugar_recepcion?.trim() || null,
-          },
+          data: { ...data, id: requestId, estado_pago_id: estadoInicial.id },
           select: pagoSelect,
         });
 
