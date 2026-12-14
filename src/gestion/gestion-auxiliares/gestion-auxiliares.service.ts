@@ -184,6 +184,38 @@ export class GestionAuxiliaresService {
     return revision.respuesta;
   }
 
+  async guardarObservacionesEnvio(id: string, comentario: string, user: CurrentUser) {
+    this.requireAsesor(user);
+    const texto = comentario.trim();
+    if (!texto || texto.length > 4000) throw new BadRequestException('El comentario debe contener entre 1 y 4000 caracteres');
+    return this.prisma.$transaction(async (tx) => {
+      // Comparte el bloqueo de la revisión y de la edición del envío. La inserción de una
+      // versión también espera este bloqueo por su clave foránea a envios_documento.
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM envios_documento WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      const envio = await tx.envios_documento.findFirst({
+        where: this.envioDelAsesor(id, user),
+        select: {
+          id: true, eliminado_en: true, cerrado_en: true, documento_cliente_id: true,
+          estatus_envio_documento: { select: { nombre: true, es_final: true } },
+          versiones_documento: { select: { id: true, resultado: true }, orderBy: { numero_version: 'desc' }, take: 1 },
+        },
+      });
+      if (!envio || envio.eliminado_en) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      if (envio.cerrado_en || envio.documento_cliente_id || envio.estatus_envio_documento.es_final || ['Cancelado', 'Validado'].includes(envio.estatus_envio_documento.nombre)) {
+        throw new ConflictException('El envío está cerrado y no admite observaciones');
+      }
+      const version = envio.versiones_documento[0];
+      if (!version) throw new BadRequestException('El envío no tiene versiones');
+      if (version.resultado !== null) throw new ConflictException('La última versión ya fue revisada');
+      return tx.versiones_documento.update({
+        where: { id: version.id },
+        data: { comentario: texto },
+        select: { id: true, comentario: true },
+      });
+    });
+  }
+
   async assertTareaAuxiliar(id: string, auxiliarId: string) { return this.prisma.tareas_auxiliar.findFirst({ where: { id, auxiliar_id: auxiliarId, estatus: { notIn: ['validada', 'cancelada'] } } }); }
 
   private envioDelAsesor(id: string, user: CurrentUser): Prisma.envios_documentoWhereInput {

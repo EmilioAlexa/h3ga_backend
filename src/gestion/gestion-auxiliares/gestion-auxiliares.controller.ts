@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBadRequestResponse, ApiBearerAuth, ApiForbiddenResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { CurrentUser as CurrentUserDecorator } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { Roles } from '../../roles/decorators/roles.decorator';
@@ -9,6 +9,7 @@ import { CreateTareaDto } from './dto/create-tarea.dto';
 import { QueryAsignacionesDto } from './dto/query-asignaciones.dto';
 import { QueryTareasDto } from './dto/query-tareas.dto';
 import { RevisarEnvioDto } from './dto/revisar-envio.dto';
+import { GuardarObservacionesEnvioDto } from './dto/guardar-observaciones-envio.dto';
 import { UpdateAsignacionDto } from './dto/update-asignacion.dto';
 import { UpdateTareaEstadoDto } from './dto/update-tarea-estado.dto';
 import { GestionAuxiliaresService } from './gestion-auxiliares.service';
@@ -64,4 +65,15 @@ export class GestionAuxiliaresController {
   @Patch('envios/:id/revision')
   @Roles('asesor')
   revisar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RevisarEnvioDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.revisarEnvio(id, dto.resultado, dto.comentario ?? dto.observacion, user); }
+
+  @Patch('envios/:id/observaciones')
+  @Roles('asesor')
+  @ApiOperation({ summary: 'Guardar observaciones de la última versión pendiente sin revisar el envío' })
+  @ApiOkResponse({ description: 'Versión actualizada.', schema: { type: 'object', required: ['id', 'comentario'], properties: { id: { type: 'string', format: 'uuid' }, comentario: { type: 'string', maxLength: 4000 } } } })
+  @ApiBadRequestResponse({ description: 'UUID, comentario o versión pendiente inválidos.' })
+  @ApiUnauthorizedResponse({ description: 'JWT ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Rol sin permiso.' })
+  @ApiNotFoundResponse({ description: 'Envío inexistente, ajeno o eliminado lógicamente.' })
+  @ApiConflictResponse({ description: 'Envío cerrado o última versión ya revisada.' })
+  guardarObservaciones(@Param('id', ParseUUIDPipe) id: string, @Body() dto: GuardarObservacionesEnvioDto, @CurrentUserDecorator() user: CurrentUser) { return this.service.guardarObservacionesEnvio(id, dto.comentario, user); }
 }
