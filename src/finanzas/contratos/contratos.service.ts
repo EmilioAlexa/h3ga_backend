@@ -173,7 +173,10 @@ export class ContratosService {
     const [data, total, resumen] = await Promise.all([
       this.prisma.contratos.findMany({
         where,
-        select: contratoSelect,
+        select: {
+          ...contratoSelect,
+          clientes: { select: { ...contratoSelect.clientes.select, pausado: true } },
+        },
         orderBy: [{ fecha_contrato: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
