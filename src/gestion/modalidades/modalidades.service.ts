@@ -7,6 +7,8 @@ import { validarArchivoModalidad } from './documento-modalidad.validator';
 import { ActualizarModalidadDto, GuardarModalidadesDto, QueryModalidadesAgendaDto, QueryModalidadesClientesDto } from './dto/modalidades.dto';
 import { assertAsesor, CAMPOS, clasificarEvento, clasificarFecha, modalidadDeEtapa, modalidadValida, MODALIDADES, seleccionActual, validarFases, validarSeleccion } from './modalidades.rules';
 import type { Modalidad, UsuarioModalidades } from './modalidades.rules';
+import { Reloj } from '../../common/fechas';
+import { exigirTipoEnCatalogo, siguienteFolio } from '../documentos-cliente/folio-documento';
 
 const appInclude = { seguimientos: true, diagnostico_especializado: { select: { cliente_id: true } } } satisfies Prisma.modalidades_aplicacionInclude;
 type Aplicacion = Prisma.modalidades_aplicacionGetPayload<{ include: typeof appInclude }>;
@@ -17,7 +19,7 @@ const documentoSelect = { id: true, cliente_id: true, tipo_documento_id: true, n
 @Injectable()
 export class ModalidadesService {
   private readonly logger = new Logger(ModalidadesService.name);
-  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService, private readonly reloj: Reloj = new Reloj()) {}
 
   private async etapaModalidad(clienteId: string, modalidad: Modalidad, db: Prisma.TransactionClient = this.prisma) {
     const app = await this.aplicacion(clienteId, db);
@@ -72,10 +74,10 @@ export class ModalidadesService {
     try {
       return await this.conBloqueo(clienteId, user, async (tx) => {
         const etapaId = await this.etapaModalidad(clienteId, m, tx);
-        if (!await tx.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id }, select: { id: true } })) throw new BadRequestException('El tipo de documento no existe');
+        await exigirTipoEnCatalogo(tx, dto.tipo_documento_id);
         try { key = await this.storage.save(file); }
         catch { throw new ServiceUnavailableException('No se pudo almacenar el archivo'); }
-        const doc = await tx.documentos_clientes.create({ data: { cliente_id: clienteId, etapa_tramite_id: etapaId, tipo_documento_id: dto.tipo_documento_id, archivo_path: key, nombre_archivo_original: file.originalname, mime_type: file.mimetype, subido_por: user.id, observaciones: dto.observaciones, numero_referencia: dto.numero_referencia }, select: documentoSelect });
+        const doc = await tx.documentos_clientes.create({ data: { cliente_id: clienteId, etapa_tramite_id: etapaId, tipo_documento_id: dto.tipo_documento_id, archivo_path: key, nombre_archivo_original: file.originalname, mime_type: file.mimetype, subido_por: user.id, observaciones: dto.observaciones, numero_referencia: await siguienteFolio(tx, this.reloj.ahora()) }, select: documentoSelect }); // el folio lo genera el servidor; el del cliente se ignora
         return { ...doc, estatus: doc.estatus ?? 'por_confirmar', modalidad: m, general: false };
       });
     } catch (error) {

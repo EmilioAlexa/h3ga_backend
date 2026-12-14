@@ -304,10 +304,9 @@ describe('Avisos con PostgreSQL de pruebas', () => {
 
     await prisma.clientes.update({ where: { id: c }, data: { pausado: true } });
     expect(de(await listar(tokenA), c)).toHaveLength(0);
-    for (const token of [tokenA, tokenAdmin]) {
-      await pedir('get', `/api/avisos/${aviso.id}`, token).expect(404);
-      await pedir('patch', `/api/avisos/${aviso.id}/atender`, token).expect(404);
-    }
+    for (const token of [tokenA, tokenAdmin]) await pedir('get', `/api/avisos/${aviso.id}`, token).expect(404);
+    await pedir('patch', `/api/avisos/${aviso.id}/atender`, tokenA).expect(404);
+    await pedir('patch', `/api/avisos/${aviso.id}/atender`, tokenAdmin).expect(403); // el administrador no atiende avisos (ni siquiera los visibles)
     expect((await prisma.avisos.findUnique({ where: { id: aviso.id } }))?.atendido).toBe(false);
 
     await prisma.clientes.update({ where: { id: c }, data: { pausado: false } });
@@ -364,9 +363,28 @@ describe('Avisos con PostgreSQL de pruebas', () => {
     expect(primera.body.fecha_atencion).toBe(enCancun('2026-11-10T08:00:00').toISOString());
 
     fijarHora('2026-11-10T20:00:00');
-    const segunda = await pedir('patch', `/api/avisos/${aviso.id}/atender`, tokenAdmin).expect(200);
+    const segunda = await pedir('patch', `/api/avisos/${aviso.id}/atender`, tokenA).expect(200);
     expect(segunda.body.atendido_por).toBe(asesorA);
     expect(segunda.body.fecha_atencion).toBe(enCancun('2026-11-10T08:00:00').toISOString());
+  });
+
+  it('el administrador VE los avisos (lista y detalle) pero NO los atiende: 403 y el aviso sigue pendiente', async () => {
+    const c = await cliente(asesorA, 'adminvista');
+    await etapa(c, 1, 'En proceso asesor', D);
+    fijarHora('2026-11-10T08:00:00');
+    const [aviso] = de(await listar(tokenA), c);
+    expect(aviso.atendido).toBe(false);
+
+    expect(de(await listar(tokenAdmin), c)).toHaveLength(1);
+    await pedir('get', `/api/avisos/${aviso.id}`, tokenAdmin).expect(200);
+
+    await pedir('patch', `/api/avisos/${aviso.id}/atender`, tokenAdmin).expect(403);
+    const despues = await pedir('get', `/api/avisos/${aviso.id}`, tokenA).expect(200);
+    expect(despues.body.atendido).toBe(false);
+    expect(despues.body.atendido_por).toBeNull();
+
+    // El auxiliar autorizado y el asesor dueño sí pueden.
+    await pedir('patch', `/api/avisos/${aviso.id}/atender`, tokenA).expect(200);
   });
 
   it('CP-42 avisos: el asesor ve los de sus clientes, el auxiliar los de autorizados, el administrador todos', async () => {

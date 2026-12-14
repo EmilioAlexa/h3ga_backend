@@ -75,7 +75,7 @@ export class DocumentosClienteController {
   }
 
   @Get('catalogos/tipos-documento')
-  @ApiOperation({ summary: 'Listar los tipos de documento', description: 'Catálogo completo ordenado por id.' })
+  @ApiOperation({ summary: 'Listar los tipos de documento', description: 'Catálogo seleccionable: los 47 documentos de la matriz documental por grupo y en el orden del Excel (los tipos antiguos ocultos no aparecen).' })
   @ApiOkResponse({ type: TipoDocumentoRespuesta, isArray: true })
   listarTiposDocumento(): Promise<TipoDocumentoRespuesta[]> {
     return this.service.listarTiposDocumento();

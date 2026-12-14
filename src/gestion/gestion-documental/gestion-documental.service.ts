@@ -10,13 +10,15 @@ import { validarDocumento } from './documento-expediente.validator';
 import { assertAsesor, CAMPOS, modalidadDeEtapa, seleccionActual } from '../modalidades/modalidades.rules';
 import { REEMPLAZO_BLOQUEADO } from '../documentos-cliente/documentos-subir.service';
 import { TIPOS_DOCUMENTO_UNICOS } from '../documentos-cliente/reglas-archivo';
+import { Reloj } from '../../common/fechas';
+import { exigirTipoEnCatalogo, siguienteFolio } from '../documentos-cliente/folio-documento';
 
 const documentoSelect = { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, numero_referencia: true, fecha_carga: true, observaciones: true, subido_por: true, etapa_tramite_id: true, tipo_documento: { select: { nombre: true } }, etapa_tramite: { select: { cliente_id: true, etapas_proceso: { select: { numero_paso: true, nombre: true } } } } } satisfies Prisma.documentos_clientesSelect;
 
 @Injectable()
 export class GestionDocumentalService {
   private readonly logger = new Logger(GestionDocumentalService.name);
-  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService, private readonly reloj: Reloj = new Reloj()) {}
 
   async findTareas(user: CurrentUser) {
     this.requireAuxiliar(user);
@@ -146,6 +148,7 @@ export class GestionDocumentalService {
         observaciones: comentario?.trim() || null,
         subido_por: version.subido_por,
         fecha_carga: version.fecha_carga,
+        numero_referencia: await siguienteFolio(tx, this.reloj.ahora()),
       },
       select: { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, subido_por: true },
     });
@@ -180,11 +183,11 @@ export class GestionDocumentalService {
           const apps = await tx.modalidades_aplicacion.findMany({ where: { cliente_id: clienteId }, take: 2 });
           if (apps.length !== 1 || !apps[0][CAMPOS[m].aplica]) throw new ConflictException('La etapa no corresponde a una modalidad seleccionada inequívoca');
         }
-        if (!await tx.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id } })) throw new BadRequestException('El tipo de documento no existe');
+        await exigirTipoEnCatalogo(tx, dto.tipo_documento_id);
         key = await this.storage.save(file!);
         return tx.documentos_clientes.create({ data: { cliente_id: clienteId, tipo_documento_id: dto.tipo_documento_id, etapa_tramite_id: dto.etapa_tramite_id,
           archivo_path: key, nombre_archivo_original: file!.originalname, mime_type: file!.mimetype, subido_por: user.id,
-          observaciones: dto.observaciones, numero_referencia: dto.numero_referencia,
+          observaciones: dto.observaciones, numero_referencia: await siguienteFolio(tx, this.reloj.ahora()), // el folio lo genera el servidor; el del cliente se ignora
         }, select: documentoSelect });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15000 });
     } catch (error) {

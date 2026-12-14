@@ -10,11 +10,12 @@ const file = (originalname = 'archivo.pdf', mimetype = 'application/pdf') => ({ 
 function fixture() {
   const db: any = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: clienteId }]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     clientes: { findFirst: jest.fn().mockResolvedValue({ id: clienteId }) },
     cliente_auxiliares: { findFirst: jest.fn().mockResolvedValue({ id: 'asignacion' }) },
     etapas_tramite: { findFirst: jest.fn().mockResolvedValue({ id: 'etapa', etapas_proceso: { numero_paso: 5, nombre: 'Estrategia Modalidad 10' } }) },
     modalidades_aplicacion: { findMany: jest.fn().mockResolvedValue([{ aplica_m10: true }]) },
-    tipo_documento: { findUnique: jest.fn().mockResolvedValue({ id: 90 }) },
+    tipo_documento: { findFirst: jest.fn().mockResolvedValue({ id: 90, nombre: 'Acta de matrimonio / constancia concubinato' }) },
     documentos_clientes: {
       create: jest.fn().mockResolvedValue({ id: 'doc' }), update: jest.fn().mockResolvedValue({ id: 'doc' }), delete: jest.fn().mockResolvedValue({ id: 'doc' }), findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue({ id: 'doc', cliente_id: clienteId, archivo_path: 'privado', nombre_archivo_original: 'original.pdf', mime_type: 'application/pdf', estatus: null, _count: { envios_documento: 0, serviciosComplementariosDocumentos: 0 } }),
@@ -111,7 +112,7 @@ describe('Documentos de expediente — RF-27/28', () => {
     expect(storage.save).not.toHaveBeenCalled();
   });
   it('rechaza tipo de documento inexistente', async () => {
-    const { service, db, storage } = fixture(); db.tipo_documento.findUnique.mockResolvedValue(null);
+    const { service, db, storage } = fixture(); db.tipo_documento.findFirst.mockResolvedValue(null);
     await expect(service.cargarDocumento(clienteId, { tipo_documento_id: 99 }, file(), user)).rejects.toBeInstanceOf(BadRequestException);
     expect(storage.save).not.toHaveBeenCalled();
   });

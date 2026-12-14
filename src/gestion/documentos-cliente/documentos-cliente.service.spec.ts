@@ -33,7 +33,7 @@ function montar(opciones: { acceso?: { id: string; pausado: boolean } | null; do
       findMany: jest.fn().mockResolvedValue([fila(), fila({ id: 'x', estatus: null, etapa_tramite_id: 'e1' })]),
       findFirst: jest.fn().mockResolvedValue(opciones.documento === undefined ? fila() : opciones.documento),
     },
-    tipo_documento: { findMany: jest.fn().mockResolvedValue([{ id: 1, nombre: 'Acta de Nacimiento' }]) },
+    tipo_documento: { findMany: jest.fn().mockResolvedValue([{ id: 4, nombre: 'Comprobante de domicilio reciente' }, { id: 1, nombre: 'Acta de nacimiento certificada' }, { id: 7, nombre: 'Reporte de semanas cotizadas' }]) },
   };
   const storage = {
     get: jest.fn().mockImplementation(() =>
@@ -143,10 +143,13 @@ describe('DocumentosClienteService', () => {
     });
   });
 
-  it('el catálogo devuelve id y nombre ordenados por id', async () => {
+  it('el catálogo lista solo los tipos de la matriz, por grupo y en el orden del Excel (los antiguos fuera de la matriz no salen)', async () => {
     const { service, prisma } = montar();
-    expect(await service.listarTiposDocumento()).toEqual([{ id: 1, nombre: 'Acta de Nacimiento' }]);
-    expect(prisma.tipo_documento.findMany).toHaveBeenCalledWith({ select: { id: true, nombre: true }, orderBy: { id: 'asc' } });
+    expect(await service.listarTiposDocumento()).toEqual([
+      { id: 1, nombre: 'Acta de nacimiento certificada', grupo: 'Documentos cliente', orden: 1 },
+      { id: 4, nombre: 'Comprobante de domicilio reciente', grupo: 'Documentos cliente', orden: 5 },
+    ]);
+    expect(prisma.tipo_documento.findMany).toHaveBeenCalledWith({ where: { nombre: { in: expect.arrayContaining(['Acta de nacimiento certificada']) } }, select: { id: true, nombre: true } });
   });
 });
 
