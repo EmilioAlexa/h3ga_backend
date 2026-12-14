@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseBoolPipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseBoolPipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseGuards, UsePipes, ValidationPipe, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiConsumes, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { Roles } from '../../roles/decorators/roles.decorator';
 import { RolesGuard } from '../../roles/guards/roles.guard';
 import { CreateReceptorDispersionDto } from './dto/create-receptor-dispersion.dto';
+import { EditReceptorDispersionDto } from './dto/edit-receptor-dispersion.dto';
 import { ConfirmarDispersionDto } from './dto/confirmar-dispersion.dto';
 import { UploadedEvidenceFile } from '../evidencias/evidence-file.validator';
 import { QueryComisionesDto, SaveConfiguracionDispersionDto } from './dto/save-configuracion-dispersion.dto';
@@ -53,6 +54,25 @@ export class ComisionesController {
   @Patch('receptores-dispersion/:id/desactivar')
   @Roles('administrador', 'administrador financiero')
   deactivateReceiver(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UsuarioAutenticado) { return this.service.deactivateReceptor(id, user); }
+
+  @Patch('receptores-dispersion/:id')
+  @Roles('administrador', 'administrador financiero')
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  editReceiver(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EditReceptorDispersionDto, @CurrentUser() user: UsuarioAutenticado) {
+    return this.service.editReceptor(id, dto, user);
+  }
+
+  @Patch('receptores-dispersion/:id/reactivar')
+  @Roles('administrador', 'administrador financiero')
+  reactivateReceiver(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UsuarioAutenticado) {
+    return this.service.reactivateReceptor(id, user);
+  }
+
+  @Delete('receptores-dispersion/:id')
+  @Roles('administrador', 'administrador financiero')
+  deleteReceiver(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UsuarioAutenticado) {
+    return this.service.deleteReceptor(id, user);
+  }
 
   @Get('contratos/:id/comisiones')
   @Roles('administrador', 'administrador financiero')

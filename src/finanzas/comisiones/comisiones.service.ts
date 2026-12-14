@@ -7,6 +7,8 @@ import { StorageService } from '../evidencias/storage/storage.service';
 import { UploadedEvidenceFile, validateEvidenceFile } from '../evidencias/evidence-file.validator';
 import { ConfirmarDispersionDto } from './dto/confirmar-dispersion.dto';
 import { CreateReceptorDispersionDto } from './dto/create-receptor-dispersion.dto';
+import { EditReceptorDispersionDto } from './dto/edit-receptor-dispersion.dto';
+import { ReceiverAudit } from './receiver-audit';
 import { SaveConfiguracionDispersionDto, QueryComisionesDto } from './dto/save-configuracion-dispersion.dto';
 
 type UsuarioAutenticado = { id: string; activo: boolean; roles: { nombre: string } };
@@ -130,6 +132,132 @@ export class ComisionesService {
       if (await tx.contrato_dispersion_detalle.count({ where: { receptor_dispersion_id: id, activo: true } })) throw new ConflictException('El receptor está asignado a una configuración activa');
       return tx.receptores_dispersion.update({ where: { id }, data: { activo: false } });
     });
+  }
+
+
+  /** Receiver lifecycle only: no financial row is updated or detached. */
+  async editReceptor(id: string, dto: EditReceptorDispersionDto, user: UsuarioAutenticado) {
+    this.ensureAdmin(user);
+    const keys = Object.keys(dto).filter(key => (dto as unknown as Record<string, unknown>)[key] !== undefined);
+    if (keys.some(key => !['nombre_externo'].includes(key))) throw new BadRequestException('Solo se permite corregir el nombre externo');
+    const name = dto.nombre_externo?.trim();
+    if (!name || name.length > 150) throw new BadRequestException('Indica un nombre externo de hasta 150 caracteres');
+    return this.changeReceptor(async tx => {
+      const receiver = await this.lockReceptor(tx, id);
+      if (!receiver.activo) throw new ConflictException('Solo se puede editar un receptor activo');
+      if (receiver.usuario_id || !receiver.nombre_externo) throw new ConflictException('El nombre del receptor vinculado se obtiene del directorio; no se puede sustituir su usuario');
+      if (receiver.nombre_externo === name) throw new ConflictException('El nombre no contiene cambios');
+      await this.ensureReceiverUnreferenced(tx, id);
+      const audit = new ReceiverAudit(tx);
+      await audit.requireReady();
+      const updated = await tx.receptores_dispersion.update({ where: { id }, data: { nombre_externo: name, actualizado_en: new Date() } });
+      await audit.append(id, receiver.concepto_id, 'editar', user.id, null, this.receiverAuditValue(receiver), this.receiverAuditValue(updated));
+      return updated;
+    });
+  }
+
+  async reactivateReceptor(id: string, user: UsuarioAutenticado) {
+    this.ensureAdmin(user);
+    return this.changeReceptor(async tx => {
+      const receiver = await this.lockReceptor(tx, id);
+      if (receiver.activo) throw new ConflictException('El receptor ya está activo');
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM public.conceptos_dispersion WHERE id=${receiver.concepto_id} FOR SHARE`);
+      const concept = await tx.conceptos_dispersion.findUnique({ where: { id: receiver.concepto_id } });
+      if (!concept?.activo || concept.es_remanente) throw new ConflictException('El concepto ya no está vigente o no admite receptores');
+      if (concept.nombre === 'Asesor') {
+        if (!receiver.usuario_id || receiver.nombre_externo) throw new ConflictException('La identidad del receptor Asesor no es válida');
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM public.usuarios WHERE id=${receiver.usuario_id}::uuid FOR SHARE`);
+        const account = await tx.usuarios.findUnique({ where: { id: receiver.usuario_id }, include: { roles: true } });
+        if (!account?.activo || account.roles.nombre !== 'asesor') throw new ConflictException('El receptor requiere un usuario activo con rol Asesor');
+      } else if (!['Director', 'Gerente', 'Bróker', 'Otro'].includes(concept.nombre) ||
+        receiver.usuario_id || !receiver.nombre_externo?.trim() || receiver.nombre_externo.length > 150) {
+        throw new ConflictException('El concepto o la identidad del receptor manual no es válido');
+      }
+      if (await tx.contrato_dispersion_detalle.count({ where: { receptor_dispersion_id: id, activo: true } })) {
+        throw new ConflictException('La reactivación podría habilitar una configuración activa; requiere revisión administrativa');
+      }
+      // Unknown states are blocked too: never restore a pending disbursement's eligibility.
+      if (await tx.comisiones.count({ where: { receptor_dispersion_id: id,
+        NOT: { estados_comisiones: { nombre: { in: ['Dispersada', 'Cancelada'] } } } } })) {
+        throw new ConflictException('La reactivación podría habilitar comisiones pendientes; requiere resolverlas con una regla autorizada');
+      }
+      const audit = new ReceiverAudit(tx);
+      await audit.requireReady();
+      const updated = await tx.receptores_dispersion.update({ where: { id }, data: { activo: true, actualizado_en: new Date() } });
+      await audit.append(id, receiver.concepto_id, 'reactivar', user.id, null, this.receiverAuditValue(receiver), this.receiverAuditValue(updated));
+      return updated;
+    });
+  }
+
+  async deleteReceptor(id: string, user: UsuarioAutenticado) {
+    this.ensureAdmin(user);
+    return this.changeReceptor(async tx => {
+      const receiver = await this.lockReceptor(tx, id);
+      if (receiver.activo) throw new ConflictException('Primero debe desactivar el receptor antes de eliminarlo definitivamente');
+      await this.ensureReceiverUnreferenced(tx, id);
+      const audit = new ReceiverAudit(tx);
+      await audit.requireReady();
+      await tx.receptores_dispersion.delete({ where: { id } });
+      await audit.append(id, receiver.concepto_id, 'eliminar', user.id, null, this.receiverAuditValue(receiver), null);
+      return { id, eliminado: true };
+    });
+  }
+
+  private async lockReceptor(tx: Prisma.TransactionClient, id: string) {
+    // FOR UPDATE conflicts with the KEY SHARE taken by FK inserts, including legacy SET NULL FKs.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM public.receptores_dispersion WHERE id=${id}::uuid FOR UPDATE`);
+    const receiver = await tx.receptores_dispersion.findUnique({ where: { id } });
+    if (!receiver) throw new NotFoundException('Receptor no encontrado');
+    return receiver;
+  }
+
+  private async ensureReceiverUnreferenced(tx: Prisma.TransactionClient, id: string) {
+    if (await tx.comisiones.count({ where: { receptor_dispersion_id: id } })) {
+      throw new ConflictException('El receptor tiene comisiones asociadas, independientemente de su estado; no se permite esta operación');
+    }
+    if (await tx.contrato_dispersion_detalle.count({ where: { receptor_dispersion_id: id } })) {
+      throw new ConflictException('El receptor conserva una configuración contractual, incluso si está inactiva');
+    }
+    if (await tx.detalle_prenomina.count({ where: { receptor_dispersion_id: id } })) {
+      throw new ConflictException('El receptor tiene referencias de prenómina');
+    }
+    const history = await tx.$queryRaw<{ referenced: boolean }[]>(Prisma.sql`
+      SELECT EXISTS (
+        SELECT 1 FROM public.historial_configuracion_dispersion
+        WHERE configuracion_anterior::text LIKE ${'%' + id + '%'}
+           OR configuracion_nueva::text LIKE ${'%' + id + '%'}
+      ) AS referenced`);
+    if (history[0]?.referenced !== false) throw new ConflictException('El receptor conserva referencias en el historial contractual');
+    // Fail closed if a new dependency is not covered by this conservative policy.
+    const foreignKeys = await tx.$queryRaw<{ unknown: boolean }[]>(Prisma.sql`
+      SELECT EXISTS (
+        SELECT 1 FROM pg_constraint c WHERE c.contype='f'
+          AND c.confrelid='public.receptores_dispersion'::regclass
+          AND NOT (
+            c.connamespace='public'::regnamespace
+            AND c.conrelid IN ('public.comisiones'::regclass, 'public.contrato_dispersion_detalle'::regclass, 'public.detalle_prenomina'::regclass)
+            AND c.confkey=ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid='public.receptores_dispersion'::regclass AND attname='id')]::smallint[]
+            AND c.conkey=ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid=c.conrelid AND attname='receptor_dispersion_id')]::smallint[]
+          )
+      ) AS unknown`);
+    if (foreignKeys[0]?.unknown !== false) throw new ConflictException('Existen relaciones adicionales de integridad que requieren revisión; no se realizó ningún cambio');
+  }
+
+  private receiverAuditValue(receiver: { id: string; concepto_id: number; usuario_id: string | null; nombre_externo: string | null; activo: boolean }) {
+    return { id: receiver.id, concepto_id: receiver.concepto_id, usuario_id: receiver.usuario_id,
+      nombre_externo: receiver.nombre_externo, activo: receiver.activo };
+  }
+
+  private async changeReceptor<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(operation);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2003','P2014','P2034'].includes(error.code)) {
+        throw new ConflictException('El receptor tiene referencias o una operación concurrente. No se realizó ningún cambio; actualiza la lista.');
+      }
+      this.handlePrismaError(error);
+      throw error;
+    }
   }
 
   async findComisiones(query: QueryComisionesDto, user: UsuarioAutenticado) {

@@ -1939,3 +1939,18 @@ model historial_correcciones_contrato {
  @@unique([contrato_id,solicitud_id],map:"uq_correccion_contrato_solicitud")
  @@index([contrato_id,fecha_cambio],map:"ix_correccion_contrato_fecha")
 }
+
+// Bitácora independiente: identificadores históricos sin FK hacia entidades operativas.
+model historial_receptores_dispersion {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  receptor_id String   @db.Uuid
+  concepto_id Int      @db.SmallInt
+  operacion   String   @db.VarChar(16)
+  actor_id    String   @db.Uuid
+  fecha       DateTime @default(now()) @db.Timestamptz(6)
+  motivo      String?  @db.VarChar(1000)
+  anterior    Json     @db.JsonB
+  posterior   Json     @db.JsonB
+
+  @@index([receptor_id, fecha], map: "ix_historial_receptores_fecha")
+}
