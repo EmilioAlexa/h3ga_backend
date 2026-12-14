@@ -30,7 +30,7 @@ const samples = [
 ] as const;
 const dto = { nombre: 'Formato', dependencia_id: 1, tipo_formato: 'pdf' as const };
 function fixture() {
-  const db = { dependencias_formato: { findFirst: jest.fn().mockResolvedValue({ id: 1 }) }, formatos_institucionales: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)), findFirst: jest.fn() } };
+  const db = { dependencias_formato: { findFirst: jest.fn().mockResolvedValue({ id: 1 }), findMany: jest.fn() }, formatos_institucionales: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)), findFirst: jest.fn() } };
   const storage = { save: jest.fn().mockResolvedValue('key.pdf'), remove: jest.fn().mockResolvedValue(undefined), get: jest.fn().mockRejectedValue(new NotFoundException()) };
   const service = new FormatosInstitucionalesService(db as never, storage as never);
   return { service, db, storage };
@@ -104,5 +104,27 @@ describe('carga de formatos', () => {
       expect(stored.buffer.equals(pdf)).toBe(true); stored.stream.destroy();
       expect(await readFile(join(root, 'gestion-documental', key))).toEqual(pdf);
     } finally { await rm(root, { recursive: true, force: true }); }
+  });
+});
+
+describe('catálogo de dependencias institucionales', () => {
+  it('consulta solo activas, selecciona id y nombre y ordena alfabéticamente', async () => {
+    const { service, db } = fixture();
+    const dependencias = [{ id: 14, nombre: 'IMSS' }, { id: 8, nombre: 'SAT' }];
+    db.dependencias_formato.findMany = jest.fn().mockResolvedValue(dependencias);
+
+    await expect(service.findDependencias()).resolves.toEqual(dependencias);
+    expect(db.dependencias_formato.findMany).toHaveBeenCalledWith({
+      where: { activo: true },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: 'asc' },
+    });
+  });
+
+  it('devuelve un arreglo vacío si no hay dependencias activas', async () => {
+    const { service, db } = fixture();
+    db.dependencias_formato.findMany = jest.fn().mockResolvedValue([]);
+
+    await expect(service.findDependencias()).resolves.toEqual([]);
   });
 });
