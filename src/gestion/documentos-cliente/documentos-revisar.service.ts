@@ -28,7 +28,6 @@ export class DocumentosRevisarService {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     exigirNoPausado(cliente);
     const observaciones = dto.observaciones === undefined ? undefined : dto.observaciones?.trim() || null;
-    const numeroReferencia = dto.numero_referencia === undefined ? undefined : dto.numero_referencia?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
       // Bloquea el documento para serializar revisiones concurrentes del mismo registro.
@@ -52,7 +51,7 @@ export class DocumentosRevisarService {
       const data: Prisma.documentos_clientesUpdateInput = {};
       if (dto.estatus !== undefined) data.estatus = dto.estatus;
       if (observaciones !== undefined) data.observaciones = observaciones;
-      if (numeroReferencia !== undefined) data.numero_referencia = numeroReferencia;
+      // El folio (numero_referencia) es inmutable: se acepta en el DTO por contrato pero se ignora.
       const fila = await tx.documentos_clientes.update({ where: { id: documentoId }, data, select: SELECT_PUBLICO });
       return aRespuesta(fila);
     });

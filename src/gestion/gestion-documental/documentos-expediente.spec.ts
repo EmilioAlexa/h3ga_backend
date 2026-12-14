@@ -167,7 +167,9 @@ describe('Documentos de expediente — RF-27/28', () => {
   it('actualización no cambia etapa, autor, archivo ni cliente', async () => {
     const { service, db } = fixture();
     await service.actualizarMetadatos('doc', { observaciones: 'Revisar', numero_referencia: '123' }, user);
-    expect(db.documentos_clientes.update.mock.calls[0][0].data).toEqual({ observaciones: 'Revisar', numero_referencia: '123' });
+    expect(db.documentos_clientes.update.mock.calls[0][0].data).toEqual({ observaciones: 'Revisar' }); // el folio es inmutable: numero_referencia se ignora
+    await service.actualizarMetadatos('doc', { numero_referencia: null }, user);
+    expect(db.documentos_clientes.update.mock.calls[1][0].data).toEqual({});
   });
   it('metadatos de documento ajeno se rechazan sin modificarlo', async () => {
     const { service, db } = fixture(); db.$queryRaw.mockResolvedValue([]);

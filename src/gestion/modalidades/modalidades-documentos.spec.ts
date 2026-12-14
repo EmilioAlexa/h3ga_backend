@@ -138,7 +138,7 @@ describe('Documentos propios de Modalidades', () => {
     const { db, service } = fixture();
     await expect(service.editarDocumento(clienteId, modalidad, documentoId, { archivo_path: 'otro' } as never, asesor)).rejects.toBeInstanceOf(BadRequestException);
     const result = await service.editarDocumento(clienteId, modalidad, documentoId, { numero_referencia: 'F-1' }, asesor);
-    expect(db.documentos_clientes.update).toHaveBeenCalledWith(expect.objectContaining({ data: { numero_referencia: 'F-1' } }));
+    expect(db.documentos_clientes.update).toHaveBeenCalledWith(expect.objectContaining({ data: {} })); // el folio es inmutable: se ignora
     expect(result).not.toHaveProperty('archivo_path');
   });
 

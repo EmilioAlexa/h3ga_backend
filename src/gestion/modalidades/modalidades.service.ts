@@ -105,7 +105,7 @@ export class ModalidadesService {
       if (!locked.length) throw new NotFoundException('Documento no encontrado en la modalidad');
       const doc = await this.documentoModalidad(clienteId, etapaId, documentoId, tx);
       if (doc.estatus === 'si' || doc._count.envios_documento || doc._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado');
-      const updated = await tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}), ...(dto.numero_referencia !== undefined ? { numero_referencia: dto.numero_referencia } : {}) }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
+      const updated = await tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}) }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
       return this.metadatosDocumento(updated, m);
     });
   }

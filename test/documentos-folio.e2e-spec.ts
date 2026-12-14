@@ -192,6 +192,28 @@ describe('Folio de documentos y catálogo con PostgreSQL de pruebas', () => {
     expect(g.body.numero_referencia).toBe('46-07-001');
   });
 
+  it('el folio es inmutable: editar con otro numero_referencia (solo, junto a otros campos o null) no lo cambia, por las dos rutas de edición', async () => {
+    fijar('2047-08-08T10:00:00');
+    const c = await cliente('inmutable');
+    const subido = await subir(c, ACUMULABLE).expect(201);
+    const id = subido.body.id as string;
+    expect(subido.body.numero_referencia).toBe('47-08-001');
+    const folioBd = async () => (await prisma.documentos_clientes.findUniqueOrThrow({ where: { id }, select: { numero_referencia: true } })).numero_referencia;
+    const rutas = [`/api/clientes/${c}/documentos/${id}`, `/api/gestion/documental/documentos/${id}`];
+    let n = 0;
+    for (const ruta of rutas) {
+      for (const cuerpo of [{ numero_referencia: 'HACK-1' }, { numero_referencia: null }, { numero_referencia: '' }, { numero_referencia: 'HACK-2', observaciones: `obs ${++n}` }]) {
+        const r = await request(app.getHttpServer()).patch(ruta).set('Authorization', `Bearer ${tAsesor}`).send(cuerpo).expect(200);
+        expect(r.body.numero_referencia).toBe('47-08-001');
+        expect(await folioBd()).toBe('47-08-001');
+        if ('observaciones' in cuerpo) expect(r.body.observaciones).toBe(cuerpo.observaciones); // lo demás sí se edita
+      }
+    }
+    // el contrato del DTO se conserva: sigue aceptándose el campo, pero uno que no es texto sigue siendo 400
+    await request(app.getHttpServer()).patch(rutas[0]).set('Authorization', `Bearer ${tAsesor}`).send({ numero_referencia: 5 }).expect(400);
+    expect(await folioBd()).toBe('47-08-001');
+  });
+
   it('los documentos ya subidos de un tipo oculto conservan su tipo y su folio y siguen saliendo en la lista del cliente', async () => {
     const c = await cliente('viejo');
     const d = await prisma.documentos_clientes.create({ data: { cliente_id: c, tipo_documento_id: 7, archivo_path: 'viejo.pdf', numero_referencia: 'R-77', subido_por: asesor } });

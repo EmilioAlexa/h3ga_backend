@@ -286,7 +286,8 @@ describe('Subida de documentos del cliente con PostgreSQL de pruebas', () => {
     const expediente = await request(app.getHttpServer()).get(`/api/gestion/documental/clientes/${c}/documentos`).set('Authorization', `Bearer ${tA}`).expect(200);
     expect(JSON.stringify(expediente.body)).toContain(subido.body.id);
     const editado = await request(app.getHttpServer()).patch(`/api/gestion/documental/documentos/${subido.body.id}`).set('Authorization', `Bearer ${tA}`).send({ observaciones: 'despues', numero_referencia: 'R-9' }).expect(200);
-    expect(editado.body).toMatchObject({ observaciones: 'despues', numero_referencia: 'R-9' });
+    expect(editado.body).toMatchObject({ observaciones: 'despues', numero_referencia: subido.body.numero_referencia }); // el folio es inmutable: el R-9 del cliente se ignora
+    expect(editado.body.numero_referencia).not.toBe('R-9');
     expect((await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: subido.body.id } })).estatus).toBe('por_confirmar'); // editar no cambia el estatus
     await request(app.getHttpServer()).delete(`/api/gestion/documental/documentos/${subido.body.id}`).set('Authorization', `Bearer ${tA}`).expect(204);
     expect(await prisma.documentos_clientes.count({ where: { id: subido.body.id } })).toBe(0);
