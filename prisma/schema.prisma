@@ -644,7 +644,8 @@ model usuarios {
   detalle_prenomina                                                                 detalle_prenomina[]
   diagnostico_especializado                                                         diagnostico_especializado[]
   documentos_clientes                                                               documentos_clientes[]
-  envios_documento                                                                  envios_documento[]
+  envios_documento                                                                  envios_documento[]                   @relation("envios_documento_creado_por")
+  envios_documento_eliminados                                                       envios_documento[]                   @relation("envios_documento_eliminado_por")
   esquemas_dispersion                                                               esquemas_dispersion[]
   etapas_tramite_historial                                                          etapas_tramite_historial[]
   eventos_agenda                                                                    eventos_agenda[]
@@ -1505,8 +1506,11 @@ model envios_documento {
   creado_en               DateTime                @default(now()) @db.Timestamptz(6)
   actualizado_en          DateTime                @default(now()) @db.Timestamptz(6)
   cerrado_en              DateTime?               @db.Timestamptz(6)
+  eliminado_en             DateTime?               @db.Timestamptz(6)
+  eliminado_por            String?                 @db.Uuid
   clientes                clientes                @relation(fields: [cliente_id], references: [id])
-  usuarios                usuarios                @relation(fields: [creado_por], references: [id])
+  usuarios                usuarios                @relation("envios_documento_creado_por", fields: [creado_por], references: [id])
+  usuario_eliminador       usuarios?               @relation("envios_documento_eliminado_por", fields: [eliminado_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_envios_documento_eliminado_por")
   documentos_clientes     documentos_clientes?    @relation(fields: [documento_cliente_id], references: [id])
   estatus_envio_documento estatus_envio_documento @relation(fields: [estatus_id], references: [id])
   tareas_auxiliar         tareas_auxiliar?        @relation(fields: [tarea_id], references: [id])
