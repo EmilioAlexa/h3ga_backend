@@ -38,7 +38,7 @@ INSERT INTO "tipo_documento" ("id", "nombre") VALUES
   (36, 'Carta bajo protesta sobre mejoras / mano de obra'),
   (37, 'Fotografías de la vivienda'),
   (38, 'Líneas de captura'),
-  (39, 'SolIcitud de corrección de datos (IMSS-OS-012)'),
+  (39, 'Solicitud de corrección de datos (IMSS-OS-012)'),
   (40, 'Constancia de periodos reconocidos IMSS/ISSSTE'),
   (41, 'Solicitud de unificación de cuentas'),
   (42, 'Solicitud de disposición de recursos'),
@@ -51,7 +51,7 @@ INSERT INTO "tipo_documento" ("id", "nombre") VALUES
   (49, 'Contrato'),
   (50, 'Pagaré'),
   (51, 'Comprobante de pago de servicios H3GA'),
-  (52, 'Comprobante despósito bancario'),
+  (52, 'Comprobante depósito bancario'),
   (53, 'Escrito libre del cliente'),
   (54, 'Formato interno Modalidad 10')
 ON CONFLICT DO NOTHING;

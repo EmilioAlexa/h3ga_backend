@@ -47,7 +47,7 @@ export const CATALOGO_TIPOS_DOCUMENTO: readonly TipoDocumentoCatalogo[] = [
   { id: 36, grupo: 'oficial', nombre: 'Carta bajo protesta sobre mejoras / mano de obra' },
   { id: 37, grupo: 'oficial', nombre: 'Fotografías de la vivienda' },
   { id: 38, grupo: 'oficial', nombre: 'Líneas de captura' },
-  { id: 39, grupo: 'oficial', nombre: 'SolIcitud de corrección de datos (IMSS-OS-012)' },
+  { id: 39, grupo: 'oficial', nombre: 'Solicitud de corrección de datos (IMSS-OS-012)' },
   { id: 40, grupo: 'oficial', nombre: 'Constancia de periodos reconocidos IMSS/ISSSTE' },
   { id: 15, grupo: 'oficial', nombre: 'Certificación de regularización de datos personales' },
   { id: 41, grupo: 'oficial', nombre: 'Solicitud de unificación de cuentas' },
@@ -61,7 +61,7 @@ export const CATALOGO_TIPOS_DOCUMENTO: readonly TipoDocumentoCatalogo[] = [
   { id: 49, grupo: 'h3ga', nombre: 'Contrato' },
   { id: 50, grupo: 'h3ga', nombre: 'Pagaré' },
   { id: 51, grupo: 'h3ga', nombre: 'Comprobante de pago de servicios H3GA' },
-  { id: 52, grupo: 'h3ga', nombre: 'Comprobante despósito bancario' },
+  { id: 52, grupo: 'h3ga', nombre: 'Comprobante depósito bancario' },
   { id: 53, grupo: 'h3ga', nombre: 'Escrito libre del cliente' },
   { id: 54, grupo: 'h3ga', nombre: 'Formato interno Modalidad 10' },
 ];
