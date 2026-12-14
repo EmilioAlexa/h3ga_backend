@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseBoolPipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseGuards, UsePipes, ValidationPipe, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, ParseBoolPipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseGuards, UsePipes, ValidationPipe, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiConsumes, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -25,6 +25,7 @@ export class ComisionesController {
   constructor(private readonly service: ComisionesService) {}
 
   @Get('pagos/:id/distribucion/confirmacion')
+  @Header('Cache-Control', 'private, no-store')
   @Roles('administrador', 'administrador financiero')
   administrativePreview(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UsuarioAutenticado) {
     return this.service.administrativeDistribution(id, user);
@@ -33,7 +34,7 @@ export class ComisionesController {
   @Post('pagos/:id/distribucion/confirmar')
   @Roles('administrador', 'administrador financiero')
   administrativeConfirm(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ConfirmarAdministrativaDto, @CurrentUser() user: UsuarioAutenticado) {
-    return this.service.administrativeDistribution(id, user, dto.comision_ids, dto.general);
+    return this.service.administrativeDistribution(id, user, dto.comision_ids, dto.general, dto.solicitud_id, dto.version_distribucion);
   }
 
   @Post('receptores-dispersion')
@@ -80,7 +81,7 @@ export class ComisionesController {
 
   @Put('contratos/:id/comisiones')
   @Roles('administrador', 'administrador financiero')
-  @ApiOperation({ summary: 'Guardar porcentajes por contrato', description: 'Porcentajes Decimal de 0 a 100 en pasos de 0.5. Asesor exige receptor contractual; Director, Gerente y Bróker admiten nombre manual opcional. Referidor se toma del cliente titular por UUID y no acepta receptor arbitrario. Otro exige receptor manual con nombre no vacío. M10, M40 y M40R exigen IMSS positivo sin receptor; APD lo rechaza. Solo afecta pagos futuros.' })
+  @ApiOperation({ summary: 'Guardar porcentajes por contrato', description: 'Porcentajes Decimal de 0 a 100 en pasos de 0.5. Asesor exige receptor contractual; Director, Gerente y Bróker admiten nombre manual opcional. Referidor se toma del cliente titular por UUID y no acepta receptor arbitrario. Otro exige receptor manual con nombre no vacío. M10, M40 y M40R exigen IMSS positivo sin receptor; APD lo rechaza. Aplica a pagos futuros y, con pago_id, al pago seleccionado si todas sus comisiones siguen modificables.' })
   @ApiOkResponse({ description: 'Configuración activa con valores Decimal serializados como string.' })
   @ApiBadRequestResponse({ description: 'Porcentaje, suma, concepto o receptor incompatibles.' })
   @ApiConflictResponse({ description: 'Cliente sin referidor verificable o configuración no segura.' })
@@ -102,11 +103,11 @@ export class ComisionesController {
 
   @Put('comisiones/:id/dispersar')
   @Roles('administrador', 'administrador financiero')
-  @UseInterceptors(FileInterceptor('file', { limits: { fields: 2, parts: 3 } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fields: 3, parts: 4 } }))
   @ApiOperation({ summary: 'Confirmar dispersión total de una comisión Asesor', description: 'Exige referencia real, clave idempotente y comprobante privado PDF/JPEG. Un reintento idéntico devuelve la operación original. La comisión, el registro y el historial cambian en una transacción.' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', required: ['idempotency_key', 'referencia_transferencia', 'file'], properties: {
-    idempotency_key: { type: 'string', format: 'uuid' }, referencia_transferencia: { type: 'string', maxLength: 120 }, file: { type: 'string', format: 'binary' },
+    idempotency_key: { type: 'string', format: 'uuid' }, referencia_transferencia: { type: 'string', maxLength: 120 }, version_linea: { type: 'string', minLength: 64, maxLength: 64 }, file: { type: 'string', format: 'binary' },
   } } })
   @ApiOkResponse({ description: 'ID estable de dispersión, referencia, hash, tamaño, monto confirmado y fecha ISO; sin ruta privada.' })
   @ApiBadRequestResponse({ description: 'Referencia, clave o archivo inválidos.' })

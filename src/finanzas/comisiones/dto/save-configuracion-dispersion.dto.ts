@@ -39,6 +39,16 @@ export class ConfiguracionDispersionItemDto {
 }
 
 export class SaveConfiguracionDispersionDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Único pago del contrato a evaluar para una reconfiguración.' })
+  @IsOptional()
+  @IsUUID()
+  pago_id?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Identificador estable para reintentar el mismo guardado del pago.' })
+  @IsOptional()
+  @IsUUID()
+  solicitud_id?: string;
+
   @ApiProperty({ type: [ConfiguracionDispersionItemDto], maxItems: 20 })
   @IsArray()
   @ArrayMaxSize(20)

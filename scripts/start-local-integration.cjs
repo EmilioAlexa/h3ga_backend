@@ -87,14 +87,33 @@ async function assertPortAvailable(httpPort) {
   });
 }
 
+function buildIntegration() {
+  console.log('Compilando NestJS desde el código fuente para la integración local.');
+  const cli = require.resolve('@nestjs/cli/bin/nest.js');
+  const result = spawnSync(process.execPath, [cli, 'build'], {
+    cwd: projectRoot,
+    env: process.env,
+    stdio: 'inherit',
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error('La compilación de NestJS falló. Se canceló el arranque de integración.');
+  }
+  const entrypoint = path.join(projectRoot, 'dist', 'main.js');
+  if (!existsSync(entrypoint)) {
+    throw new Error('La compilación no generó dist/main.js.');
+  }
+  return entrypoint;
+}
+
 async function main() {
   const options = argumentsForIntegration(process.argv.slice(2));
   verifyDatabase();
   await assertPortAvailable(options.httpPort);
   console.log(`API local: http://127.0.0.1:${options.httpPort}/api; origen Flutter Web: http://localhost:${options.webPort}.`);
   if (options.checkOnly) return;
-  const entrypoint = path.join(projectRoot, 'dist', 'main.js');
-  if (!existsSync(entrypoint)) throw new Error('Falta dist/main.js; ejecutar pnpm build primero');
+  const entrypoint = buildIntegration();
+  await assertPortAvailable(options.httpPort);
   const child = spawn(process.execPath, [entrypoint], {
     cwd: projectRoot,
     stdio: 'inherit',

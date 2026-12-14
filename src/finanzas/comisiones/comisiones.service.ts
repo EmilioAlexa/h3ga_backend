@@ -16,6 +16,23 @@ const ADMIN = ['administrador', 'administrador financiero'];
 const ESTADO_PENDIENTE = 'Pendiente de dispersión';
 const ESTADO_DISPERSADA = 'Dispersada';
 
+const PAYMENT_DISTRIBUTION = {
+  estados_pago: { select: { nombre: true } },
+  contratos: { select: { id: true, asesor_id: true, cliente_id: true, servicios: { select: { codigo_folio: true } } } },
+} satisfies Prisma.pagosInclude;
+type DistributionPayment = Prisma.pagosGetPayload<{ include: typeof PAYMENT_DISTRIBUTION }>;
+type PendingDistributionLine = Prisma.comisionesUncheckedCreateInput & {
+  monto_base: Prisma.Decimal;
+  monto_comision: Prisma.Decimal;
+  valor_aplicado: Prisma.Decimal;
+};
+type PaymentApplication = {
+  pago_id: string;
+  estado: 'actualizado' | 'sin_cambios' | 'solo_futuros';
+  motivo?: string;
+};
+
+
 @Injectable()
 export class ComisionesService {
   private readonly logger = new Logger(ComisionesService.name);
@@ -80,8 +97,36 @@ export class ComisionesService {
     if (dto.configuracion.some(row => concepts.find(c => c.id === row.concepto_id)?.nombre === 'Referidor')) {
       await this.ensureReferralFeatureReady(this.prisma);
     }
-    return this.prisma.$transaction(async tx => {
+    const save = async (tx: Prisma.TransactionClient) => {
+      // Same lock order as payment validation and confirmation: payment before contract.
+      if (dto.pago_id) {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM pagos WHERE id = ${dto.pago_id}::uuid FOR UPDATE`);
+      }
+
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "contratos" WHERE "id" = ${contratoId}::uuid FOR UPDATE`);
+      const payment = dto.pago_id ? await tx.pagos.findUnique({
+        where: { id: dto.pago_id }, include: PAYMENT_DISTRIBUTION,
+      }) : null;
+      if (dto.pago_id && (!payment || payment.contrato_id !== contratoId)) {
+        throw new NotFoundException('El pago seleccionado no pertenece a este contrato');
+      }
+      const fingerprint = createHash('sha256').update(JSON.stringify({
+        pago_id: dto.pago_id,
+        configuracion: dto.configuracion.map(line => [line.concepto_id, line.receptor_dispersion_id ?? null, new Prisma.Decimal(line.valor).toString()]),
+      })).digest('hex');
+      if (dto.solicitud_id && payment) {
+        const priorRequest = await tx.historial_configuracion_dispersion.findFirst({
+          where: { contrato_id: contratoId, cambiado_por: user.id, accion: 'reconfigurar_pago',
+            configuracion_nueva: { path: ['solicitud_id'], equals: dto.solicitud_id } },
+        });
+        if (priorRequest) {
+          const priorOutcome = priorRequest.configuracion_nueva as { huella: string; aplicacion_pago: PaymentApplication };
+          if (priorOutcome.huella !== fingerprint) {
+            throw new ConflictException('La solicitud ya corresponde a otra configuración');
+          }
+          return { aplicacion_pago: priorOutcome.aplicacion_pago };
+        }
+      }
       if (dto.configuracion.some(row => concepts.find(c => c.id === row.concepto_id)?.nombre === 'Referidor')) {
         const titular = await tx.$queryRaw<Array<{ referido_por_cliente_id: string | null }>>(
           Prisma.sql`SELECT "referido_por_cliente_id" FROM "clientes" WHERE "id" = ${contract.cliente_id}::uuid FOR SHARE`,
@@ -95,21 +140,142 @@ export class ComisionesService {
       const receivers = await tx.receptores_dispersion.findMany({ where: { id: { in: receiverIds }, activo: true }, include: { conceptos_dispersion: true, usuarios_receptor: { select: { activo: true, roles: { select: { nombre: true } } } } } });
       if (receivers.length !== receiverIds.length || dto.configuracion.some(row => { if (!row.receptor_dispersion_id) return false; const r = receivers.find(x => x.id === row.receptor_dispersion_id); return !r || r.concepto_id !== row.concepto_id || r.conceptos_dispersion.es_remanente; })) throw new BadRequestException('Cada receptor indicado debe estar activo y corresponder al concepto seleccionado');
       if (receivers.some(receiver => receiver.conceptos_dispersion.nombre !== 'Asesor' && (receiver.usuario_id || !receiver.nombre_externo?.trim()))) throw new BadRequestException('Los destinos manuales solo admiten nombre, no usuario');
-      if (receivers.some(receiver => receiver.conceptos_dispersion.nombre === 'Asesor' && (receiver.usuario_id !== contract.asesor_id || !receiver.usuarios_receptor?.activo || receiver.usuarios_receptor.roles.nombre !== 'asesor'))) throw new BadRequestException('El receptor Asesor debe ser el asesor activo asignado al contrato');
+      if (receivers.some(receiver => receiver.conceptos_dispersion.nombre === 'Asesor' && (receiver.usuario_id !== (payment?.contratos.asesor_id ?? contract.asesor_id) || !receiver.usuarios_receptor?.activo || receiver.usuarios_receptor.roles.nombre !== 'asesor'))) throw new BadRequestException('El receptor Asesor debe ser el asesor activo asignado al contrato');
       const prior = await tx.contrato_dispersion_detalle.findMany({ where: { contrato_id: contratoId, activo: true }, include: { conceptos_dispersion: true, receptores_dispersion: { include: { usuarios_receptor: true } } }, orderBy: { orden: 'asc' } });
-      for (const old of prior) {
-        if (!dto.configuracion.some(row => row.concepto_id === old.concepto_id)) {
-          await tx.contrato_dispersion_detalle.update({ where: { id: old.id }, data: { activo: false } });
+      const changed = prior.length !== dto.configuracion.length ||
+        prior.some((line, index) => {
+          const next = dto.configuracion[index];
+          return !next || line.concepto_id !== next.concepto_id ||
+            !line.valor.equals(new Prisma.Decimal(next.valor)) ||
+            line.receptor_dispersion_id !== (next.receptor_dispersion_id ?? null);
+        });
+      if (changed) {
+        for (const old of prior) {
+          if (!dto.configuracion.some(row => row.concepto_id === old.concepto_id)) {
+            await tx.contrato_dispersion_detalle.update({ where: { id: old.id }, data: { activo: false } });
+          }
         }
+        for (const [index, row] of dto.configuracion.entries()) {
+          const receiver = receivers.find(r => r.id === row.receptor_dispersion_id);
+          await tx.contrato_dispersion_detalle.upsert({ where: { contrato_id_concepto_id: { contrato_id: contratoId, concepto_id: row.concepto_id } }, create: { contrato_id: contratoId, concepto_id: row.concepto_id, beneficiario_id: receiver?.usuario_id ?? null, receptor_dispersion_id: receiver?.id ?? null, tipo_calculo: 'porcentaje', valor: new Prisma.Decimal(row.valor), base_calculo: 'monto_bruto', orden: index + 1, activo: true, creado_por: user.id }, update: { beneficiario_id: receiver?.usuario_id ?? null, receptor_dispersion_id: receiver?.id ?? null, tipo_calculo: 'porcentaje', valor: new Prisma.Decimal(row.valor), base_calculo: 'monto_bruto', orden: index + 1, activo: true } });
+        }
+        const auditBefore = prior.map(row => ({ concepto_id: row.concepto_id, concepto: row.conceptos_dispersion.nombre, receptor_dispersion_id: row.receptor_dispersion_id, porcentaje: row.valor.toString(), activo: row.activo }));
+        await tx.historial_configuracion_dispersion.create({ data: { contrato_id: contratoId, cambiado_por: user.id, accion: 'actualizar', configuracion_anterior: auditBefore as unknown as Prisma.InputJsonValue, configuracion_nueva: dto.configuracion as unknown as Prisma.InputJsonValue } });
       }
-      for (const [index, row] of dto.configuracion.entries()) {
-        const receiver = receivers.find(r => r.id === row.receptor_dispersion_id);
-        await tx.contrato_dispersion_detalle.upsert({ where: { contrato_id_concepto_id: { contrato_id: contratoId, concepto_id: row.concepto_id } }, create: { contrato_id: contratoId, concepto_id: row.concepto_id, beneficiario_id: receiver?.usuario_id ?? null, receptor_dispersion_id: receiver?.id ?? null, tipo_calculo: 'porcentaje', valor: new Prisma.Decimal(row.valor), base_calculo: 'monto_bruto', orden: index + 1, activo: true, creado_por: user.id }, update: { beneficiario_id: receiver?.usuario_id ?? null, receptor_dispersion_id: receiver?.id ?? null, tipo_calculo: 'porcentaje', valor: new Prisma.Decimal(row.valor), base_calculo: 'monto_bruto', orden: index + 1, activo: true } });
+      if (payment) {
+        const { outcome, before, after } = await this.applyPendingDistribution(tx, payment, user.id);
+        if (outcome.estado !== 'sin_cambios' || dto.solicitud_id) {
+          await tx.historial_configuracion_dispersion.create({ data: {
+            contrato_id: contratoId, cambiado_por: user.id, accion: 'reconfigurar_pago',
+            configuracion_anterior: this.distributionAuditJson(before),
+            configuracion_nueva: this.distributionAuditJson({
+              solicitud_id: dto.solicitud_id, huella: fingerprint, aplicacion_pago: outcome, lineas: after,
+            }),
+          } });
+        }
+        return { aplicacion_pago: outcome };
       }
-      const auditBefore = prior.map(row => ({ concepto_id: row.concepto_id, concepto: row.conceptos_dispersion.nombre, receptor_dispersion_id: row.receptor_dispersion_id, porcentaje: row.valor.toString(), activo: row.activo }));
-      await tx.historial_configuracion_dispersion.create({ data: { contrato_id: contratoId, cambiado_por: user.id, accion: 'actualizar', configuracion_anterior: auditBefore as unknown as Prisma.InputJsonValue, configuracion_nueva: dto.configuracion as unknown as Prisma.InputJsonValue } });
       return tx.contrato_dispersion_detalle.findMany({ where: { contrato_id: contratoId, activo: true }, include: { conceptos_dispersion: true, receptores_dispersion: { include: { usuarios_receptor: true } } }, orderBy: { orden: 'asc' } });
+    };
+    try {
+      return await this.prisma.$transaction(save, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } catch (error) {
+      this.handleDistributionConflict(error);
+    }
+  }
+
+  private async applyPendingDistribution(tx: Prisma.TransactionClient, payment: DistributionPayment, actorId: string) {
+    const futureOnly = (motivo: string) => ({
+      outcome: { pago_id: payment.id, estado: 'solo_futuros', motivo } satisfies PaymentApplication,
+      before: [], after: [],
     });
+    if (payment.estados_pago?.nombre !== 'Validado') return futureOnly('El pago seleccionado todavía no está Validado.');
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM comisiones WHERE pago_id = ${payment.id}::uuid ORDER BY id FOR UPDATE`);
+    const previous = await tx.comisiones.findMany({
+      where: { pago_id: payment.id }, orderBy: { id: 'asc' },
+      include: {
+        estados_comisiones: { select: { nombre: true } },
+        dispersiones_comision: { select: { id: true } },
+        historial_estados_comisiones: { orderBy: [{ fecha_cambio: 'asc' }, { id: 'asc' }] },
+      },
+    });
+    if (!previous.length) return futureOnly('El pago seleccionado no tiene comisiones generadas.');
+    if (previous.some(line => line.dispersiones_comision)) return futureOnly('El pago ya tiene una transferencia documentada.');
+    if (previous.some(line => line.estados_comisiones.nombre !== ESTADO_PENDIENTE ||
+      line.historial_estados_comisiones.some(event => event.estado_nuevo_id !== line.estado_id ||
+        (event.estado_anterior_id !== null && event.estado_anterior_id !== line.estado_id)))) {
+      return futureOnly('El pago tiene comisiones confirmadas o con un historial incompatible con la reconfiguración.');
+    }
+    if (await tx.cortes_pagos_reservados.count({ where: { pago_id: payment.id } }) ||
+        await tx.detalle_corte.count({ where: { pago_id: payment.id } })) {
+      return futureOnly('El pago está vinculado a un corte financiero.');
+    }
+    if (previous.some(line => line.detalle_prenomina_id)) return futureOnly('El pago tiene comisiones vinculadas a prenómina.');
+    if (previous.some(line => !line.monto_base.equals(payment.monto))) {
+      return futureOnly('La base histórica de las comisiones no coincide con el importe del pago.');
+    }
+
+    const planned = await this.planDistribution(tx, payment);
+    const plannedIds = new Set(planned.map(line => line.concepto_id));
+    const removed = previous.filter(line => !plannedIds.has(line.concepto_id));
+    if (removed.length) {
+      // The only removable references are pending-state events, archived with the complete source row.
+      const [result] = await tx.$queryRaw<{ unexpected: boolean }[]>(Prisma.sql`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE contype = 'f'
+            AND confrelid IN ('public.comisiones'::regclass, 'public.historial_estados_comisiones'::regclass)
+            AND NOT (confrelid = 'public.comisiones'::regclass AND conrelid IN (
+              'public.historial_estados_comisiones'::regclass, 'public.dispersiones_comision'::regclass
+            ))
+        ) AS unexpected`);
+      if (result.unexpected) return futureOnly('Existen relaciones adicionales con las líneas pendientes; el pago se conservó.');
+    }
+    const byConcept = new Map(previous.map(line => [line.concepto_id, line]));
+    let changed = removed.length > 0;
+    const after = [];
+    for (const plan of planned) {
+      const prior = byConcept.get(plan.concepto_id);
+      const data = {
+        monto_comision: plan.monto_comision, valor_aplicado: plan.valor_aplicado,
+        tipo_calculo: plan.tipo_calculo,
+        contrato_dispersion_detalle_id: plan.contrato_dispersion_detalle_id ?? null,
+        beneficiario_id: plan.beneficiario_id ?? null,
+        receptor_dispersion_id: plan.receptor_dispersion_id ?? null,
+        receptor_cliente_id: plan.receptor_cliente_id ?? null,
+        receptor_nombre_snapshot: plan.receptor_nombre_snapshot ?? null,
+      };
+      if (prior && prior.monto_comision.equals(data.monto_comision) && prior.valor_aplicado.equals(data.valor_aplicado) &&
+          prior.tipo_calculo === data.tipo_calculo && prior.contrato_dispersion_detalle_id === data.contrato_dispersion_detalle_id &&
+          prior.beneficiario_id === data.beneficiario_id && prior.receptor_dispersion_id === data.receptor_dispersion_id &&
+          prior.receptor_cliente_id === data.receptor_cliente_id && prior.receptor_nombre_snapshot === data.receptor_nombre_snapshot) {
+        const { historial_estados_comisiones, dispersiones_comision, estados_comisiones, ...unchanged } = prior;
+        after.push(unchanged);
+        continue;
+      }
+      changed = true;
+      const line = prior
+        ? await tx.comisiones.update({ where: { id: prior.id }, data })
+        : await tx.comisiones.create({ data: plan });
+      after.push(line);
+      await tx.historial_estados_comisiones.create({ data: {
+        comision_id: line.id, estado_anterior_id: prior?.estado_id ?? null,
+        estado_nuevo_id: line.estado_id, cambiado_por: actorId,
+        comentario: 'Comisión pendiente recalculada desde la configuración del contrato',
+      } });
+    }
+    if (removed.length) {
+      const ids = removed.map(line => line.id);
+      // All previous rows and their audit events are written to historial_configuracion_dispersion
+      // by the caller in this same transaction, before any removal can commit.
+      await tx.historial_estados_comisiones.deleteMany({ where: { comision_id: { in: ids } } });
+      await tx.comisiones.deleteMany({ where: { id: { in: ids }, pago_id: payment.id } });
+    }
+    const outcome: PaymentApplication = { pago_id: payment.id, estado: changed ? 'actualizado' : 'sin_cambios' };
+    return { outcome, before: changed ? previous : [], after: changed ? after : [] };
+  }
+
+  private distributionAuditJson(value: unknown): Prisma.InputJsonValue {
+    return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
   }
 
   async getConfiguracion(contratoId: string, user: UsuarioAutenticado) {
@@ -313,6 +479,8 @@ export class ComisionesService {
     let keepFile = false;
     try {
       const result = await this.prisma.$transaction(async tx => {
+        await tx.$queryRaw(Prisma.sql`SELECT p.id FROM pagos p
+          JOIN comisiones c ON c.pago_id = p.id WHERE c.id = ${id}::uuid FOR UPDATE OF p`);
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "comisiones" WHERE "id" = ${id}::uuid FOR UPDATE`);
         const existing = await tx.dispersiones_comision.findUnique({
           where: { idempotency_key: dto.idempotency_key },
@@ -321,10 +489,16 @@ export class ComisionesService {
         if (existing) {
           return { row: this.sameDispersion(existing, id, reference, hash), created: false };
         }
+        await tx.$queryRaw(Prisma.sql`SELECT r.id FROM receptores_dispersion r
+          JOIN comisiones c ON c.receptor_dispersion_id = r.id WHERE c.id = ${id}::uuid FOR SHARE OF r`);
+        await tx.$queryRaw(Prisma.sql`SELECT u.id FROM usuarios u JOIN receptores_dispersion r ON r.usuario_id = u.id
+          JOIN comisiones c ON c.receptor_dispersion_id = r.id WHERE c.id = ${id}::uuid FOR SHARE OF u`);
         const commission = await tx.comisiones.findUnique({
           where: { id },
           select: {
-            id: true, estado_id: true,
+            id: true, estado_id: true, monto_base: true, monto_comision: true, valor_aplicado: true,
+            concepto_id: true, beneficiario_id: true, receptor_dispersion_id: true, receptor_cliente_id: true,
+            receptor_nombre_snapshot: true, tipo_calculo: true,
             estados_comisiones: { select: { nombre: true } },
             conceptos_dispersion: { select: { nombre: true } },
             receptores_dispersion: { select: { activo: true, usuario_id: true, usuarios_receptor: { select: { activo: true } } } },
@@ -332,12 +506,12 @@ export class ComisionesService {
           },
         });
         if (!commission) throw new NotFoundException('Comisión no encontrada');
-        if (commission.estados_comisiones.nombre !== ESTADO_PENDIENTE) throw new ConflictException('Solo se dispersan comisiones pendientes');
-        if (commission.conceptos_dispersion.nombre !== 'Asesor') throw new ConflictException('El destino todavía no tiene una política de dispersión autorizada');
-        if (commission.pagos.estados_pago?.nombre !== 'Validado') throw new ConflictException('El pago de origen no está Validado');
-        if (!commission.receptores_dispersion?.activo || !commission.receptores_dispersion.usuarios_receptor?.activo || commission.receptores_dispersion.usuario_id !== commission.pagos.contratos.asesor_id) {
-          throw new ConflictException('El receptor no es el asesor activo del contrato');
+        if (dto.version_linea && dto.version_linea !== this.commissionVersion(commission)) {
+          throw new ConflictException('La comisión cambió. Consulta nuevamente el importe antes de registrar la transferencia.');
         }
+        const block = this.transferBlock(commission.estados_comisiones.nombre, commission.conceptos_dispersion.nombre,
+          commission.pagos.estados_pago?.nombre, commission.receptores_dispersion, commission.pagos.contratos.asesor_id);
+        if (block) throw new ConflictException(block);
         const next = await tx.estados_comisiones.findUnique({ where: { nombre: ESTADO_DISPERSADA }, select: { id: true } });
         if (!next) throw new ConflictException('Falta el estado Dispersada');
         const row = await tx.dispersiones_comision.create({
@@ -370,7 +544,24 @@ export class ComisionesService {
         if (winner) return this.sameDispersion(winner, id, reference, hash);
         throw new ConflictException('La comisión ya tiene otra dispersión confirmada');
       }
-      throw error;
+      if (!(error instanceof ConflictException || error instanceof NotFoundException)) {
+        try {
+          const committed = await this.prisma.dispersiones_comision.findUnique({
+            where: { idempotency_key: dto.idempotency_key },
+            include: { comisiones: { select: { monto_comision: true } } },
+          });
+          if (committed) {
+            keepFile = committed.comprobante_path === storedKey;
+            return this.sameDispersion(committed, id, reference, hash);
+          }
+        } catch (lookupError) {
+          if (lookupError instanceof ConflictException) throw lookupError;
+          // When the database cannot verify the result, preserve the object for reconciliation.
+          keepFile = true;
+          this.logger.error('Resultado de dispersión incierto; se conserva el comprobante para conciliación');
+        }
+      }
+      this.handleDistributionConflict(error);
     } finally {
       if (!keepFile) {
         try { await this.storage.delete(storedKey); }
@@ -379,46 +570,139 @@ export class ComisionesService {
     }
   }
 
-  async administrativeDistribution(paymentId: string, user: UsuarioAutenticado, selected?: string[], general = false) {
+  async administrativeDistribution(paymentId: string, user: UsuarioAutenticado, selected?: string[], general = false, requestId?: string, expectedVersion?: string) {
     this.ensureAdmin(user);
-    return this.prisma.$transaction(async tx => {
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "pagos" WHERE "id" = ${paymentId}::uuid FOR UPDATE`);
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "comisiones" WHERE "pago_id" = ${paymentId}::uuid ORDER BY "id" FOR UPDATE`);
-      const payment = await tx.pagos.findUnique({ where: { id: paymentId }, select: { estados_pago: { select: { nombre: true } } } });
-      if (!payment) throw new NotFoundException('Pago no encontrado');
-      const rows = await tx.comisiones.findMany({ where: { pago_id: paymentId }, orderBy: { id: 'asc' },
-        include: { estados_comisiones: true, conceptos_dispersion: true, dispersiones_comision: true } });
-      const reserved = await tx.cortes_pagos_reservados.count({ where: { pago_id: paymentId } });
-      const preview = rows.map(row => ({ id: row.id, concepto: row.conceptos_dispersion.nombre,
-        receptor: row.conceptos_dispersion.nombre === 'Referidor' ? 'Referidor' : row.receptor_nombre_snapshot,
-        porcentaje: row.valor_aplicado.toString(), importe: row.monto_comision.toFixed(2), estado: row.estados_comisiones.nombre,
-        bloqueo: row.estados_comisiones.nombre === ESTADO_DISPERSADA ? 'Ya dispersada' :
-          row.estados_comisiones.nombre !== ESTADO_PENDIENTE ? 'Estado no elegible' :
+    if (!selected) {
+      return this.prisma.$transaction(async tx => {
+        const { preview, version } = await this.distributionPreview(tx, paymentId, user.id);
+        return { pago_id: paymentId, conceptos: preview, version_distribucion: version, max_comprobante_bytes: this.maxSizeBytes };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    }
+    try {
+      return await this.prisma.$transaction(async tx => {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "pagos" WHERE "id" = ${paymentId}::uuid FOR UPDATE`);
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "comisiones" WHERE "pago_id" = ${paymentId}::uuid ORDER BY "id" FOR UPDATE`);
+        const { rows, preview, version } = await this.distributionPreview(tx, paymentId, user.id);
+        if (expectedVersion && expectedVersion !== version) {
+          throw new ConflictException('La distribución cambió. Consulta nuevamente los importes antes de confirmar.');
+        }
+        const requiredIds = preview.filter(r => r.estado !== ESTADO_DISPERSADA).map(r => r.id);
+        if (selected.length === 0 || new Set(selected).size !== selected.length) throw new BadRequestException('Selecciona conceptos distintos para confirmar');
+        if (!general && selected.length !== 1) throw new ConflictException('Selecciona un concepto para confirmación individual');
+        if (general && (selected.length !== requiredIds.length || requiredIds.some(id => !selected.includes(id)))) {
+          throw new ConflictException('La distribución cambió. Consulta nuevamente la vista previa.');
+        }
+        const targets = selected.map(id => preview.find(r => r.id === id));
+        if (targets.some(r => !r || r.bloqueo)) throw new ConflictException({ message: 'No se confirmó ningún concepto', conceptos: targets });
+        const next = await tx.estados_comisiones.findUnique({ where: { nombre: ESTADO_DISPERSADA } });
+        if (!next) throw new ConflictException('Falta el estado Dispersada');
+        for (const target of targets) {
+          const row = rows.find(r => r.id === target!.id)!;
+          const changed = await tx.comisiones.updateMany({ where: { id: row.id, estado_id: row.estado_id }, data: { estado_id: next.id } });
+          if (changed.count !== 1) throw new ConflictException('La comisión cambió durante la confirmación');
+          await tx.historial_estados_comisiones.create({ data: { comision_id: row.id,
+            estado_anterior_id: row.estado_id, estado_nuevo_id: next.id, cambiado_por: user.id,
+            comentario: JSON.stringify({ operacion: 'confirmacion_administrativa', pago_id: paymentId,
+              solicitud_id: requestId, importe: target!.importe, porcentaje: target!.porcentaje, concepto: target!.concepto,
+              receptor: target!.receptor, alcance: general ? 'general' : 'individual' }) } });
+        }
+        return { pago_id: paymentId, confirmadas: selected, operacion: 'confirmacion_administrativa' };
+      // A reservation can commit while FOR UPDATE waits on the payment FK lock.
+      // Read the latest committed reservations after taking the locks.
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } catch (error) {
+      this.handleDistributionConflict(error);
+    }
+  }
+
+  private async distributionPreview(tx: Prisma.TransactionClient, paymentId: string, actorId: string) {
+    const payment = await tx.pagos.findUnique({
+      where: { id: paymentId },
+      select: { estados_pago: { select: { nombre: true } }, contratos: { select: { asesor_id: true } } },
+    });
+    if (!payment) throw new NotFoundException('Pago no encontrado');
+    const rows = await tx.comisiones.findMany({
+      where: { pago_id: paymentId }, orderBy: { id: 'asc' },
+      include: {
+        estados_comisiones: true, conceptos_dispersion: true,
+        dispersiones_comision: { select: { id: true, referencia_transferencia: true, idempotency_key: true,
+          confirmado_en: true, confirmado_por: true, comprobante_path: true } },
+        receptores_dispersion: { select: { activo: true, usuario_id: true, usuarios_receptor: { select: { activo: true } } } },
+        historial_estados_comisiones: { orderBy: [{ fecha_cambio: 'desc' }, { id: 'desc' }], take: 1,
+          select: { comentario: true, cambiado_por: true } },
+      },
+    });
+    const reserved = await tx.cortes_pagos_reservados.count({ where: { pago_id: paymentId } });
+    const preview = rows.map(row => {
+      const state = row.estados_comisiones.nombre;
+      const concept = row.conceptos_dispersion.nombre;
+      const transfer = row.dispersiones_comision;
+      const audit = row.historial_estados_comisiones?.[0];
+      let requestId: string | undefined;
+      let administrativelyConfirmed = false;
+      if (state === ESTADO_DISPERSADA && audit?.comentario?.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(audit.comentario);
+          administrativelyConfirmed = parsed?.operacion === 'confirmacion_administrativa';
+          if (administrativelyConfirmed && audit.cambiado_por === actorId && typeof parsed.solicitud_id === 'string') {
+            requestId = parsed.solicitud_id;
+          }
+        } catch { /* Legacy comments are free text. */ }
+      }
+      return {
+        id: row.id, concepto: concept, version_linea: this.commissionVersion(row),
+        receptor: concept === 'Referidor' ? 'Referidor' : row.receptor_nombre_snapshot,
+        porcentaje: row.valor_aplicado.toString(), importe: row.monto_comision.toFixed(2), estado: state,
+        bloqueo: state === ESTADO_DISPERSADA ? 'Ya dispersada' :
+          state !== ESTADO_PENDIENTE ? 'Estado no elegible' :
           payment.estados_pago?.nombre !== 'Validado' ? 'Pago no validado' :
-          reserved ? 'Pago reservado en un corte' : row.detalle_prenomina_id ? 'Incluida en prenomina' :
-          row.dispersiones_comision ? 'Tiene transferencia confirmada' : null }));
-      if (!selected) return { pago_id: paymentId, conceptos: preview };
-      const eligibleIds = preview.filter(r => r.estado !== ESTADO_DISPERSADA).map(r => r.id);
-      if (!general && selected.length !== 1) throw new ConflictException('Selecciona un concepto para confirmacion individual');
-      if (general && (selected.length !== eligibleIds.length || eligibleIds.some(id => !selected.includes(id)))) {
-        throw new ConflictException('La distribucion cambio; consulta nuevamente la vista previa');
-      }
-      const targets = selected.map(id => preview.find(r => r.id === id));
-      if (targets.some(r => !r || r.bloqueo)) throw new ConflictException({ message: 'No se confirmo ningun concepto', conceptos: targets });
-      const next = await tx.estados_comisiones.findUnique({ where: { nombre: ESTADO_DISPERSADA } });
-      if (!next) throw new ConflictException('Falta el estado Dispersada');
-      for (const target of targets) {
-        const row = rows.find(r => r.id === target!.id)!;
-        const changed = await tx.comisiones.updateMany({ where: { id: row.id, estado_id: row.estado_id }, data: { estado_id: next.id } });
-        if (changed.count !== 1) throw new ConflictException('La comision cambio durante la confirmacion');
-        await tx.historial_estados_comisiones.create({ data: { comision_id: row.id,
-          estado_anterior_id: row.estado_id, estado_nuevo_id: next.id, cambiado_por: user.id,
-          comentario: JSON.stringify({ operacion: 'confirmacion_administrativa', pago_id: paymentId,
-            importe: target!.importe, porcentaje: target!.porcentaje, concepto: target!.concepto,
-            receptor: target!.receptor, alcance: general ? 'general' : 'individual' }) } });
-      }
-      return { pago_id: paymentId, confirmadas: selected, operacion: 'confirmacion_administrativa' };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+          reserved ? 'Pago reservado en un corte' : row.detalle_prenomina_id ? 'Incluida en prenómina' :
+          transfer ? 'Tiene transferencia confirmada' : null,
+        confirmacion_administrativa: administrativelyConfirmed,
+        confirmacion_solicitud_id: requestId,
+        bloqueo_transferencia: transfer ? 'La comisión ya tiene una transferencia registrada' :
+          this.transferBlock(state, concept, payment.estados_pago?.nombre, row.receptores_dispersion, payment.contratos?.asesor_id),
+        transferencia: transfer ? {
+          id: transfer.id, referencia: transfer.referencia_transferencia, registrado_en: transfer.confirmado_en,
+          solicitud_id: transfer.confirmado_por === actorId ? transfer.idempotency_key : undefined,
+          extension: transfer.comprobante_path.endsWith('.pdf') ? 'pdf' : 'jpg',
+        } : null,
+      };
+    });
+    const version = createHash('sha256').update(JSON.stringify(preview.map(line => [line.version_linea, line.bloqueo]))).digest('hex');
+    return { rows, preview, version };
+  }
+
+  private commissionVersion(row: Pick<Prisma.comisionesUncheckedCreateInput,
+    'id' | 'estado_id' | 'monto_base' | 'monto_comision' | 'valor_aplicado' | 'concepto_id' |
+    'beneficiario_id' | 'receptor_dispersion_id' | 'receptor_cliente_id' | 'receptor_nombre_snapshot' | 'tipo_calculo'>) {
+    return createHash('sha256').update(JSON.stringify([
+      row.id, row.estado_id, String(row.monto_base), String(row.monto_comision), String(row.valor_aplicado),
+      row.concepto_id, row.beneficiario_id, row.receptor_dispersion_id, row.receptor_cliente_id,
+      row.receptor_nombre_snapshot, row.tipo_calculo,
+    ])).digest('hex');
+  }
+
+  private transferBlock(
+    state: string, concept: string, paymentState: string | undefined,
+    receiver: { activo: boolean; usuario_id: string | null; usuarios_receptor: { activo: boolean } | null } | null,
+    advisorId: string | undefined,
+  ): string | null {
+    if (state !== ESTADO_PENDIENTE) return 'Solo se dispersan comisiones pendientes';
+    if (concept !== 'Asesor') return 'El destino no tiene una política de transferencia documentada autorizada';
+    if (paymentState !== 'Validado') return 'El pago de origen no está Validado';
+    if (!receiver?.activo || !receiver.usuarios_receptor?.activo || receiver.usuario_id !== advisorId) {
+      return 'El receptor no es el asesor activo del contrato';
+    }
+    return null;
+  }
+
+  private handleDistributionConflict(error: unknown): never {
+    if (error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2034' || (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code))))) {
+      throw new ConflictException('Otra operación cambió la distribución. Consulta el estado actual antes de volver a confirmar.');
+    }
+    throw error;
   }
 
   async downloadDisbursementProof(id: string, user: UsuarioAutenticado) {
@@ -452,16 +736,22 @@ export class ComisionesService {
   }
 
   async generateForValidatedPayment(tx: Prisma.TransactionClient, paymentId: string, actorId: string) {
-    const payment = await tx.pagos.findUnique({
-      where: { id: paymentId },
-      include: {
-        estados_pago: { select: { nombre: true } },
-        contratos: { select: { id: true, asesor_id: true, cliente_id: true, servicios: { select: { codigo_folio: true } } } },
-      },
-    });
+    const payment = await tx.pagos.findUnique({ where: { id: paymentId }, include: PAYMENT_DISTRIBUTION });
     if (!payment) throw new NotFoundException('Pago no encontrado');
     if (payment.estados_pago?.nombre !== 'Validado') throw new ConflictException('Solo un pago Validado puede generar comisiones');
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "contratos" WHERE "id" = ${payment.contratos.id}::uuid FOR UPDATE`);
+    for (const line of await this.planDistribution(tx, payment)) {
+      const created = await tx.comisiones.create({ data: line, select: { id: true } });
+      const comentario = line.contrato_dispersion_detalle_id
+        ? 'Comisión generada al validar el pago'
+        : 'Remanente de empresa generado al validar el pago';
+      await tx.historial_estados_comisiones.create({ data: { comision_id: created.id, estado_anterior_id: null,
+        estado_nuevo_id: line.estado_id, cambiado_por: actorId, comentario } });
+    }
+  }
+
+  private async planDistribution(tx: Prisma.TransactionClient, payment: DistributionPayment): Promise<PendingDistributionLine[]> {
+    const lines: PendingDistributionLine[] = [];
     const configs = await tx.contrato_dispersion_detalle.findMany({ where: { contrato_id: payment.contratos.id, activo: true }, include: { conceptos_dispersion: true, receptores_dispersion: { include: { usuarios_receptor: true } } }, orderBy: { orden: 'asc' } });
     let referidor: { id: string; nombre: string } | null = null;
     if (configs.some(c => c.conceptos_dispersion.nombre === 'Referidor')) {
@@ -502,17 +792,20 @@ export class ComisionesService {
       if (nameOfConcept === 'Asesor' && (receiver?.usuario_id !== payment.contratos.asesor_id || !receiver?.usuarios_receptor?.activo)) throw new ConflictException('El receptor Asesor no coincide con el asesor activo del contrato');
       if (amount.isZero()) continue;
       const name = nameOfConcept === 'Referidor' ? referidor!.nombre : receiver?.nombre_externo ?? [receiver?.usuarios_receptor?.nombre, receiver?.usuarios_receptor?.apellido_paterno, receiver?.usuarios_receptor?.apellido_materno].filter(Boolean).join(' ');
-      const created = await tx.comisiones.create({ data: { pago_id: payment.id, monto_base: payment.monto, monto_comision: amount, estado_id: pending.id, concepto_id: config.concepto_id, contrato_dispersion_detalle_id: config.id, beneficiario_id: receiver?.usuario_id ?? null, receptor_dispersion_id: receiver?.id ?? null, ...(nameOfConcept === 'Referidor' ? { receptor_cliente_id: referidor!.id } : {}), receptor_nombre_snapshot: name || null, tipo_calculo: 'porcentaje', valor_aplicado: pct }, select: { id: true } });
-      await tx.historial_estados_comisiones.create({ data: { comision_id: created.id, estado_anterior_id: null, estado_nuevo_id: pending.id, cambiado_por: actorId, comentario: 'Comisión generada al validar el pago' } });
+      lines.push({ pago_id: payment.id, monto_base: payment.monto, monto_comision: amount, estado_id: pending.id,
+        concepto_id: config.concepto_id, contrato_dispersion_detalle_id: config.id, beneficiario_id: receiver?.usuario_id ?? null,
+        receptor_dispersion_id: receiver?.id ?? null, ...(nameOfConcept === 'Referidor' ? { receptor_cliente_id: referidor!.id } : {}),
+        receptor_nombre_snapshot: name || null, tipo_calculo: 'porcentaje', valor_aplicado: pct });
     }
     if (configuredTotal.greaterThan(100)) throw new ConflictException('La configuración supera el 100%');
     const residual = new Prisma.Decimal(payment.monto).minus(assigned).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
     const remainderPct = new Prisma.Decimal(100).minus(configuredTotal);
     if (residual.lessThan(0)) throw new ConflictException('La configuración genera una distribución superior al pago');
     if (residual.greaterThan(0) || remainderPct.greaterThan(0)) {
-      const created = await tx.comisiones.create({ data: { pago_id: payment.id, monto_base: payment.monto, monto_comision: residual, estado_id: pending.id, concepto_id: company.id, tipo_calculo: 'porcentaje', valor_aplicado: remainderPct }, select: { id: true } });
-      await tx.historial_estados_comisiones.create({ data: { comision_id: created.id, estado_anterior_id: null, estado_nuevo_id: pending.id, cambiado_por: actorId, comentario: 'Remanente de empresa generado al validar el pago' } });
+      lines.push({ pago_id: payment.id, monto_base: payment.monto, monto_comision: residual, estado_id: pending.id,
+        concepto_id: company.id, tipo_calculo: 'porcentaje', valor_aplicado: remainderPct });
     }
+    return lines;
   }
 
   private ensureAdmin(user: UsuarioAutenticado) { if (!user.activo || !ADMIN.includes(user.roles.nombre)) throw new ForbiddenException('Solo administración puede gestionar comisiones y dispersión'); }

@@ -1,7 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsString, IsUUID, Matches, MaxLength, IsOptional } from 'class-validator';
 
 export class ConfirmarDispersionDto {
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  version_linea?: string;
+
   @ApiProperty({ format: 'uuid', description: 'Clave estable de la operación para reconocer reintentos.' })
   @IsUUID()
   idempotency_key: string;
