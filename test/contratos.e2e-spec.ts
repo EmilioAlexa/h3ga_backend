@@ -13,6 +13,9 @@ const ids = {
   advisor: '0ffac71e-e568-450c-8578-d4656a520047',
   otherAdvisor: 'db0cbb62-a8ef-4587-8c28-1f3aaf63b20a',
   customer: 'e96a633b-2a1e-43c4-a870-ea67de1fb4cd',
+  newCustomer: 'dc65ab54-0e7a-4ad8-82df-2e42077449dc',
+  foreignCustomer: '4dbb51d1-18c4-4eb9-a673-62ab38a64543',
+  debtor: '00b6360b-ee3f-45ab-992a-0710755bef77',
   contract: 'caf2c963-4531-4998-80d8-655cb904d192',
   otherContract: '58f338c7-e50a-417f-8681-44c74f3a215b',
 };
@@ -51,7 +54,7 @@ describe('Contratos API (e2e)', () => {
     ...data,
     creado_en: new Date('2026-11-09T12:00:00.000Z'),
     clientes: {
-      id: ids.customer,
+      id: data.cliente_id,
       nombre: 'Cliente',
       apellido_paterno: 'Prueba',
       apellido_materno: null,
@@ -63,7 +66,9 @@ describe('Contratos API (e2e)', () => {
       apellido_paterno: 'Prueba',
       apellido_materno: null,
     },
-    estados_contratos: { id: 1, nombre: 'Activo', orden: 1 },
+    estados_contratos: data.estado_contrato_id === 109
+      ? { id: 109, nombre: 'Finalizado', orden: 2 }
+      : { id: 108, nombre: 'Activo', orden: 1 },
   });
 
   async function tokenFor(userId: string) {
@@ -79,7 +84,7 @@ describe('Contratos API (e2e)', () => {
           asesor_id: ids.advisor,
           folio: 'E2E-OWN',
           fecha_contrato: new Date('2026-11-09T00:00:00.000Z'),
-          estado_contrato_id: 1,
+          estado_contrato_id: 108,
           cantidad_pagos: null,
           observaciones: null,
         },
@@ -87,33 +92,56 @@ describe('Contratos API (e2e)', () => {
       ),
       contractRecord(
         {
-          cliente_id: ids.customer,
+          cliente_id: ids.foreignCustomer,
           servicio_id: 1,
           asesor_id: ids.otherAdvisor,
           folio: 'E2E-OTHER',
           fecha_contrato: new Date('2026-11-09T00:00:00.000Z'),
-          estado_contrato_id: 1,
+          estado_contrato_id: 108,
           cantidad_pagos: null,
           observaciones: null,
         },
         ids.otherContract,
       ),
+      contractRecord({
+        cliente_id: ids.debtor,
+        servicio_id: 1,
+        asesor_id: ids.advisor,
+        folio: 'E2E-CERRADO',
+        fecha_contrato: new Date('2026-11-09T00:00:00.000Z'),
+        estado_contrato_id: 109,
+      }, 'cfce206f-fe9e-482f-aa46-4bb4b8bd7645'),
     ];
 
     const transaction = {
       $queryRaw: jest.fn(async (query: { strings: string[]; values: string[] }) => {
         const sql = query.strings.join('');
-        if (sql.includes('FOR UPDATE')) return query.values[0] === ids.customer
-          ? [{ id: ids.customer, pausado: false }] : [];
+        if (sql.includes('FOR UPDATE')) {
+          const id = query.values[0];
+          return [ids.customer, ids.newCustomer, ids.debtor].includes(id)
+            ? [{ id, pausado: false, asesor_id: ids.advisor }]
+            : [];
+        }
         if (sql.includes('clock_timestamp')) return [{ instante: new Date('2026-11-09T12:00:00Z'), anio: 2026 }];
         if (sql.includes('INSERT INTO')) return [{ ultimo: 1n }];
         return [];
       }),
-      clientes: {
-        findUnique: jest.fn(async ({ where }: any) =>
-          where.id === ids.customer ? { id: ids.customer } : null,
-        ),
+      $executeRaw: jest.fn(async (parts: TemplateStringsArray, ...values: unknown[]) => {
+        const id = values.at(-1);
+        return parts.join('').includes('UPDATE public.contratos') &&
+          contracts.some(contract => contract.id === id) ? 1 : 0;
+      }),
+      pagos_programados: {
+        findMany: jest.fn(async ({ where }: any) => where.contratos.cliente_id === ids.debtor
+          ? [{
+            monto_esperado: '100.00',
+            fecha_vencimiento: new Date('2026-11-10T00:00:00Z'),
+            estados_pago_programado: { nombre: 'Pendiente' },
+            pagos: [],
+          }]
+          : []),
       },
+      pagos: { findMany: jest.fn(async () => []) },
       servicios: {
         findUnique: jest.fn(async ({ where }: any) =>
           where.id === 1 && where.activo ? { id: 1, codigo_folio: 'APD' } : null,
@@ -121,7 +149,7 @@ describe('Contratos API (e2e)', () => {
       },
       estados_contratos: {
         findUnique: jest.fn(async ({ where }: any) =>
-          where.id === 1 ? { id: 1 } : null,
+          where.nombre === 'Activo' ? { id: 108, nombre: 'Activo' } : null,
         ),
       },
       usuarios: {
@@ -130,10 +158,8 @@ describe('Contratos API (e2e)', () => {
         ),
       },
       contratos: {
-        findFirst: jest.fn(async ({ where }: any) =>
-          contracts.find((record) => record.folio === where.folio)
-            ? { id: ids.contract }
-            : null,
+        findMany: jest.fn(async ({ where }: any) =>
+          contracts.filter(contract => contract.cliente_id === where.cliente_id),
         ),
         create: jest.fn(async ({ data }: any) => {
           const created = contractRecord(
@@ -146,6 +172,13 @@ describe('Contratos API (e2e)', () => {
       },
     };
     prisma = {
+      $queryRaw: jest.fn(async (parts: TemplateStringsArray | { strings: string[] }) => {
+        const sql = ('strings' in parts ? parts.strings : parts).join('');
+        if (sql.includes('ck_contratos_monto_total_pactado_no_negativo')) return [{ ready: true }];
+        if (sql.includes('public.documentos_contrato')) return [{ documentos: false }];
+        if (sql.includes('SELECT id,monto_total_pactado')) return [];
+        throw new Error('Consulta de prueba no modelada');
+      }),
       usuarios: {
         findUnique: jest.fn(
           async ({ where }: any) => userRecords.get(where.id) ?? null,
@@ -220,41 +253,80 @@ describe('Contratos API (e2e)', () => {
       .post('/api/finanzas/contratos')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        cliente_id: ids.customer,
+        cliente_id: ids.newCustomer,
         servicio_id: 1,
         fecha_contrato: '2026-11-09',
-        estado_contrato_id: 1,
       })
       .expect(201);
 
     expect(response.body.asesor_id).toBe(ids.advisor);
+    expect(response.body.estados_contratos.nombre).toBe('Activo');
+    expect(response.body.estado_contrato_id).toBe(108);
+    expect(response.body.folio).toBe('202600001');
   });
 
-  it('lets administrators select an advisor and requires that assignment', async () => {
-    const token = await tokenFor(ids.financial);
+  it.each([ids.admin, ids.financial])('lets administrator %s select an advisor and requires that assignment', async (adminId) => {
+    const token = await tokenFor(adminId);
     const response = await request(app.getHttpServer())
       .post('/api/finanzas/contratos')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        cliente_id: ids.customer,
+        cliente_id: ids.newCustomer,
         servicio_id: 1,
         asesor_id: ids.otherAdvisor,
         fecha_contrato: '2026-11-09',
-        estado_contrato_id: 1,
       })
       .expect(201);
     expect(response.body.asesor_id).toBe(ids.otherAdvisor);
+    expect(response.body.estados_contratos.nombre).toBe('Activo');
+    expect(response.body.folio).toBe('202600001');
 
     await request(app.getHttpServer())
       .post('/api/finanzas/contratos')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        cliente_id: ids.customer,
+        cliente_id: ids.newCustomer,
         servicio_id: 1,
         fecha_contrato: '2026-11-09',
-        estado_contrato_id: 1,
       })
       .expect(400);
+  });
+
+  it.each([
+    [ids.customer, 'CLIENTE_CON_CONTRATO_ACTIVO'],
+    [ids.debtor, 'CONTRATO_ANTERIOR_CON_PENDIENTES'],
+  ])('rechaza altas con conflictos pendientes del cliente %s', async (cliente_id, codigo) => {
+    const token = await tokenFor(ids.advisor);
+    const response = await request(app.getHttpServer())
+      .post('/api/finanzas/contratos')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cliente_id, servicio_id: 1, fecha_contrato: '2026-11-09' })
+      .expect(409);
+    expect(response.body.codigo).toBe(codigo);
+    expect(contracts).toHaveLength(3);
+  });
+
+  it.each([{ estado_contrato_id: 108 }, { folio: 'MANUAL' }])(
+    'rechaza atributos reservados al servidor %j',
+    async (extra) => {
+      const token = await tokenFor(ids.advisor);
+      await request(app.getHttpServer())
+        .post('/api/finanzas/contratos')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ cliente_id: ids.newCustomer, servicio_id: 1, fecha_contrato: '2026-11-09', ...extra })
+        .expect(400);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('oculta el cliente ajeno en el alta del asesor', async () => {
+    const token = await tokenFor(ids.otherAdvisor);
+    await request(app.getHttpServer())
+      .post('/api/finanzas/contratos')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cliente_id: ids.newCustomer, servicio_id: 1, fecha_contrato: '2026-11-09' })
+      .expect(404);
+    expect(contracts).toHaveLength(3);
   });
 
   it('rejects advisor impersonation and hides foreign contracts from GET and PATCH', async () => {
@@ -263,11 +335,10 @@ describe('Contratos API (e2e)', () => {
       .post('/api/finanzas/contratos')
       .set('Authorization', `Bearer ${token}`)
       .send({
-        cliente_id: ids.customer,
+        cliente_id: ids.newCustomer,
         servicio_id: 1,
         asesor_id: ids.otherAdvisor,
         fecha_contrato: '2026-11-09',
-        estado_contrato_id: 1,
       })
       .expect(400);
 
