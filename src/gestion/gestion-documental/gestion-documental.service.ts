@@ -223,7 +223,7 @@ export class GestionDocumentalService {
       if (!rows.length) throw new NotFoundException('Documento no encontrado o fuera de tu alcance');
       const doc = await tx.documentos_clientes.findUnique({ where: { id: documentoId }, select: { estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
       if (doc?.estatus === 'si' || doc?._count.envios_documento || doc?._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado; se requiere una política de modificación');
-      return tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}), ...(dto.numero_referencia !== undefined ? { numero_referencia: dto.numero_referencia } : {}) }, select: documentoSelect });
+      return tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}) }, select: documentoSelect }); // el folio (numero_referencia) es inmutable: se acepta pero se ignora
     });
   }
 
