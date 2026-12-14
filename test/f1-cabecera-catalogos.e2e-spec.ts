@@ -188,8 +188,18 @@ describe('F1: cabecera y catálogos con PostgreSQL de pruebas', () => {
         expect({ url, sin: (await b.get(url)).status }).toEqual({ url, sin: 401 });
       }
       const docs = (await b.get('/catalogos/documentos-diagnostico', b.tokens.A)).body as Array<{ nombre: string }>;
-      expect(docs).toHaveLength(9);
+      // Los 9 de siempre (ids 1 a 9, sin cambios) y los 6 de la columna «Diagnóstico de cliente» de la matriz (ids 10 a 15).
+      expect(docs).toHaveLength(15);
       expect(docs[0].nombre).toBe('Constancia de semanas cotizadas IMSS');
+      expect(docs.slice(0, 9).map((d) => d.nombre)).toEqual([
+        'Constancia de semanas cotizadas IMSS', 'Reporte de semanas cotizadas', 'Historial laboral IMSS', 'Estado de cuenta AFORE', 'Comprobantes de pagos Modalidad 10',
+        'Resoluciones, negativas o trámites previos', 'Recibos de nómina / pruebas laborales', 'Semanas ISSSTE o portabilidad', 'Comprobantes de pagos Modalidad 40 / 40 retroactivo',
+      ]);
+      expect(docs.slice(9).map((d) => d.nombre)).toEqual([
+        'Acta de nacimiento certificada', 'CURP actualizada', 'Identificación oficial vigente (INE)', 'RFC / constancia de situación fiscal', 'Comprobante de domicilio reciente',
+        'Número de Seguridad Social (NSS) / constancia (uno por cada número que tenga)',
+      ]);
+      expect(new Set(docs.map((d) => d.nombre)).size).toBe(15); // sin duplicados
     });
   });
 });
