@@ -48,8 +48,8 @@ function fixture(modes: readonly string[] = []) {
     avisos: { findMany: jest.fn().mockResolvedValue([]) },
   };
   db.$transaction = jest.fn((fn) => fn(db));
-  const documental = { findDocumentos: jest.fn().mockResolvedValue([]) };
-  return { service: new ModalidadesService(db, documental as any), db, getRow: () => row, historico };
+  const storage = { save: jest.fn(), get: jest.fn(), remove: jest.fn() };
+  return { service: new ModalidadesService(db, storage as any), db, getRow: () => row, historico };
 }
 
 describe('Modalidades — selección e independencia', () => {
