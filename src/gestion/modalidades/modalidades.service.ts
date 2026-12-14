@@ -1,19 +1,150 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
-import { GestionDocumentalService } from '../gestion-documental/gestion-documental.service';
+import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
+import { CargarDocumentoModalidadDto, EditarDocumentoModalidadDto } from './dto/documentos-modalidad.dto';
+import { validarArchivoModalidad } from './documento-modalidad.validator';
 import { ActualizarModalidadDto, GuardarModalidadesDto, QueryModalidadesAgendaDto, QueryModalidadesClientesDto } from './dto/modalidades.dto';
 import { assertAsesor, CAMPOS, clasificarEvento, clasificarFecha, modalidadDeEtapa, modalidadValida, MODALIDADES, seleccionActual, validarFases, validarSeleccion } from './modalidades.rules';
-import type { UsuarioModalidades } from './modalidades.rules';
+import type { Modalidad, UsuarioModalidades } from './modalidades.rules';
 
 const appInclude = { seguimientos: true, diagnostico_especializado: { select: { cliente_id: true } } } satisfies Prisma.modalidades_aplicacionInclude;
 type Aplicacion = Prisma.modalidades_aplicacionGetPayload<{ include: typeof appInclude }>;
 const clienteSelect = { id: true, nombre: true, apellido_paterno: true, apellido_materno: true, fecha_ingreso: true, nss: true, semanas_imss_reconocidas: true, afore: { select: { id: true, nombre: true } }, regimen_principal: { select: { id: true, nombre: true } } } satisfies Prisma.clientesSelect;
 const ESTATUS: Record<string, string> = { 'Por iniciar': 'pendiente', 'En proceso cliente': 'en_proceso', 'En proceso asesor': 'en_proceso', 'En proceso Instituto': 'en_proceso', Finalizado: 'completado', Bloqueado: 'excepcion', Cancelado: 'excepcion', Detenido: 'excepcion' };
+const documentoSelect = { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, numero_referencia: true, fecha_carga: true, observaciones: true, subido_por: true, etapa_tramite_id: true, tipo_documento: { select: { nombre: true } }, etapa_tramite: { select: { cliente_id: true, etapas_proceso: { select: { numero_paso: true, nombre: true } } } } } satisfies Prisma.documentos_clientesSelect;
 
 @Injectable()
 export class ModalidadesService {
-  constructor(private readonly prisma: PrismaService, private readonly documental: GestionDocumentalService) {}
+  private readonly logger = new Logger(ModalidadesService.name);
+  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService) {}
+
+  private async etapaModalidad(clienteId: string, modalidad: Modalidad, db: Prisma.TransactionClient = this.prisma) {
+    const app = await this.aplicacion(clienteId, db);
+    if (!app?.[CAMPOS[modalidad].aplica]) throw new NotFoundException('Modalidad no seleccionada');
+    const etapas = await db.etapas_tramite.findMany({
+      where: { cliente_id: clienteId, etapas_proceso: { numero_paso: CAMPOS[modalidad].paso, nombre: CAMPOS[modalidad].etapa } },
+      select: { id: true }, take: 2,
+    });
+    if (!etapas.length) throw new NotFoundException('Etapa de la modalidad no encontrada');
+    if (etapas.length > 1) throw new ConflictException('Etapas duplicadas; se requiere conciliación');
+    return etapas[0].id;
+  }
+
+  private async documentoModalidad(clienteId: string, etapaId: string, documentoId: string, db: Prisma.TransactionClient = this.prisma) {
+    const doc = await db.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: clienteId, etapa_tramite_id: etapaId }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
+    if (!doc) throw new NotFoundException('Documento no encontrado en la modalidad');
+    if (doc.etapa_tramite?.cliente_id !== clienteId) throw new ConflictException('Documento asociado a etapa de otro cliente');
+    return doc;
+  }
+
+  private metadatosDocumento(doc: Awaited<ReturnType<ModalidadesService['documentoModalidad']>>, modalidad: Modalidad) {
+    const { archivo_path: _archivoPath, _count: _references, ...metadatos } = doc;
+    void _archivoPath; void _references;
+    return { ...metadatos, estatus: doc.estatus ?? 'por_confirmar', modalidad, general: false };
+  }
+
+  private async documentosCliente(clienteId: string) {
+    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
+    return rows.map((doc) => {
+      if (doc.etapa_tramite && doc.etapa_tramite.cliente_id !== clienteId) throw new ConflictException('Documento asociado a etapa de otro cliente');
+      return { ...doc, estatus: doc.estatus ?? 'por_confirmar', modalidad: doc.etapa_tramite ? modalidadDeEtapa(doc.etapa_tramite.etapas_proceso) : null, general: doc.etapa_tramite_id === null };
+    });
+  }
+
+  async listarDocumentos(clienteId: string, modalidad: string, user: UsuarioModalidades) {
+    await this.cliente(clienteId, user);
+    const m = modalidadValida(modalidad);
+    const etapaId = await this.etapaModalidad(clienteId, m);
+    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, etapa_tramite_id: etapaId }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
+    return rows.map((doc) => {
+      if (doc.etapa_tramite?.cliente_id !== clienteId || modalidadDeEtapa(doc.etapa_tramite.etapas_proceso) !== m) throw new ConflictException('Relación documental inconsistente');
+      return { ...doc, estatus: doc.estatus ?? 'por_confirmar', modalidad: m, general: false };
+    });
+  }
+
+  async cargarDocumento(clienteId: string, modalidad: string, dto: CargarDocumentoModalidadDto, file: Express.Multer.File | undefined, user: UsuarioModalidades) {
+    assertAsesor(user);
+    const m = modalidadValida(modalidad);
+    validarArchivoModalidad(file);
+    if (!Number.isInteger(dto.tipo_documento_id) || dto.tipo_documento_id < 1 || dto.tipo_documento_id > 32767) throw new BadRequestException('Tipo de documento inválido');
+    let key: string | undefined;
+    try {
+      return await this.conBloqueo(clienteId, user, async (tx) => {
+        const etapaId = await this.etapaModalidad(clienteId, m, tx);
+        if (!await tx.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id }, select: { id: true } })) throw new BadRequestException('El tipo de documento no existe');
+        try { key = await this.storage.save(file); }
+        catch { throw new ServiceUnavailableException('No se pudo almacenar el archivo'); }
+        const doc = await tx.documentos_clientes.create({ data: { cliente_id: clienteId, etapa_tramite_id: etapaId, tipo_documento_id: dto.tipo_documento_id, archivo_path: key, nombre_archivo_original: file.originalname, mime_type: file.mimetype, subido_por: user.id, observaciones: dto.observaciones, numero_referencia: dto.numero_referencia }, select: documentoSelect });
+        return { ...doc, estatus: doc.estatus ?? 'por_confirmar', modalidad: m, general: false };
+      });
+    } catch (error) {
+      if (key) {
+        await this.storage.remove(key);
+        try {
+          const remaining = await this.storage.get(key);
+          remaining.stream.destroy();
+          throw new ServiceUnavailableException('No se pudo confirmar la limpieza del archivo; requiere conciliación');
+        } catch (cleanupError) {
+          if (!(cleanupError instanceof NotFoundException)) throw new ServiceUnavailableException('No se pudo confirmar la limpieza del archivo; requiere conciliación');
+        }
+      }
+      throw error;
+    }
+  }
+
+  async editarDocumento(clienteId: string, modalidad: string, documentoId: string, dto: EditarDocumentoModalidadDto, user: UsuarioModalidades) {
+    assertAsesor(user);
+    const m = modalidadValida(modalidad);
+    if (!Object.keys(dto).length || Object.keys(dto).some((key) => !['observaciones', 'numero_referencia'].includes(key))) throw new BadRequestException('Metadatos no admitidos');
+    return this.conBloqueo(clienteId, user, async (tx) => {
+      const etapaId = await this.etapaModalidad(clienteId, m, tx);
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM documentos_clientes WHERE id = ${documentoId}::uuid AND cliente_id = ${clienteId}::uuid AND etapa_tramite_id = ${etapaId}::uuid FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Documento no encontrado en la modalidad');
+      const doc = await this.documentoModalidad(clienteId, etapaId, documentoId, tx);
+      if (doc.estatus === 'si' || doc._count.envios_documento || doc._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado');
+      const updated = await tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}), ...(dto.numero_referencia !== undefined ? { numero_referencia: dto.numero_referencia } : {}) }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
+      return this.metadatosDocumento(updated, m);
+    });
+  }
+
+  async eliminarDocumento(clienteId: string, modalidad: string, documentoId: string, user: UsuarioModalidades): Promise<void> {
+    assertAsesor(user);
+    const m = modalidadValida(modalidad);
+    let deleteAttempted = false;
+    try {
+      await this.conBloqueo(clienteId, user, async (tx) => {
+        const etapaId = await this.etapaModalidad(clienteId, m, tx);
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM documentos_clientes WHERE id = ${documentoId}::uuid AND cliente_id = ${clienteId}::uuid AND etapa_tramite_id = ${etapaId}::uuid FOR UPDATE`;
+        if (!locked.length) throw new NotFoundException('Documento no encontrado en la modalidad');
+        const doc = await this.documentoModalidad(clienteId, etapaId, documentoId, tx);
+        if (doc.estatus === 'si' || doc._count.envios_documento || doc._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado');
+        this.logger.warn(`Eliminación documental iniciada; conciliar almacenamiento. documento=${documentoId} actor=${user.id}`);
+        deleteAttempted = true;
+        await tx.documentos_clientes.delete({ where: { id: documentoId } });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') throw new ConflictException('Documento referenciado');
+      if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
+      if (deleteAttempted) this.logger.error(`Resultado de eliminación no confirmado; conciliar documento=${documentoId} actor=${user.id}`);
+      throw new ServiceUnavailableException('No se pudo confirmar la eliminación; requiere revisión');
+    }
+    this.logger.warn(`Registro eliminado; archivo conservado para conciliación. documento=${documentoId} actor=${user.id}`);
+  }
+
+  async obtenerDocumento(clienteId: string, modalidad: string, documentoId: string, user: UsuarioModalidades) {
+    await this.cliente(clienteId, user);
+    const m = modalidadValida(modalidad);
+    const etapaId = await this.etapaModalidad(clienteId, m);
+    const doc = await this.documentoModalidad(clienteId, etapaId, documentoId);
+    let file: Awaited<ReturnType<DocumentStorageService['get']>>;
+    try { file = await this.storage.get(doc.archivo_path); }
+    catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      throw new ServiceUnavailableException('No se pudo recuperar el archivo');
+    }
+    return { file, filename: doc.nombre_archivo_original ?? 'documento', contentType: doc.mime_type ?? 'application/octet-stream' };
+  }
 
   async catalogos(user: UsuarioModalidades, db: Prisma.TransactionClient = this.prisma) {
     assertAsesor(user);
@@ -191,7 +322,7 @@ export class ModalidadesService {
   async findCliente(clienteId: string, user: UsuarioModalidades) {
     const cliente = await this.cliente(clienteId, user);
     const [seguimiento, agenda, documentos] = await Promise.all([
-      this.findModalidades(clienteId, user), this.agenda({ cliente_id: clienteId }, user), this.documental.findDocumentos(clienteId, user),
+      this.findModalidades(clienteId, user), this.agenda({ cliente_id: clienteId }, user), this.documentosCliente(clienteId),
     ]);
     return { cliente, seguimiento, agenda, documentos };
   }
