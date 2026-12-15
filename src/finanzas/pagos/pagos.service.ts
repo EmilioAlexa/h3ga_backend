@@ -75,6 +75,7 @@ const pagoSelect = {
     select: {
       id: true,
       numero_pago: true,
+      tipos_cobro: { select: { nombre: true } },
       fecha_esperada: true,
       fecha_vencimiento: true,
       monto_esperado: true,

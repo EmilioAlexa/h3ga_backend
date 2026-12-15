@@ -262,7 +262,7 @@ describe('Contratos API (e2e)', () => {
     expect(response.body.asesor_id).toBe(ids.advisor);
     expect(response.body.estados_contratos.nombre).toBe('Activo');
     expect(response.body.estado_contrato_id).toBe(108);
-    expect(response.body.folio).toBe('202600001');
+    expect(response.body.folio).toBe('2026000001');
   });
 
   it.each([ids.admin, ids.financial])('lets administrator %s select an advisor and requires that assignment', async (adminId) => {
@@ -279,7 +279,7 @@ describe('Contratos API (e2e)', () => {
       .expect(201);
     expect(response.body.asesor_id).toBe(ids.otherAdvisor);
     expect(response.body.estados_contratos.nombre).toBe('Activo');
-    expect(response.body.folio).toBe('202600001');
+    expect(response.body.folio).toBe('2026000001');
 
     await request(app.getHttpServer())
       .post('/api/finanzas/contratos')

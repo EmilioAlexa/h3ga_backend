@@ -278,17 +278,18 @@ describe('ContratosService advisor policy', () => {
   });
 
   it.each([
-    ['APD', '202700001'],
-    ['M10', 'M10202700001'],
-    ['M40', 'M40202700001'],
-    ['M40R', 'M40R202700001'],
-  ])('formats %s from the PostgreSQL registration year', async (code, expected) => {
+    ['APD', '2027000001', 1n],
+    ['M40R', 'M40R20271000000', 1000000n],
+    ['M10', 'M102027000001', 1n],
+    ['M40', 'M402027000001', 1n],
+    ['M40R', 'M40R2027000001', 1n],
+  ])('formats %s from the PostgreSQL registration year', async (code, expected, counter) => {
     tx.servicios.findUnique.mockResolvedValueOnce({ id: 1, codigo_folio: code });
     tx.$queryRaw.mockImplementation(async (query: { strings: string[] }) => {
       const sql = query.strings.join('');
       if (sql.includes('FOR UPDATE')) return [{ id: customerId, pausado: false, asesor_id: advisorId }];
       if (sql.includes('clock_timestamp')) return [{ instante: new Date('2027-01-01T05:00:00Z'), anio: 2027 }];
-      if (sql.includes('INSERT INTO')) return [{ ultimo: 1n }];
+      if (sql.includes('INSERT INTO')) return [{ ultimo: counter }];
       return [];
     });
     const result = await service.create({

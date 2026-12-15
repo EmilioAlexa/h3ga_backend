@@ -524,7 +524,7 @@ describe('ContratosController (JWT and contract ownership)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send(body)
       .expect(201);
-    expect(transaction.contratos.create.mock.calls[0][0].data.folio).toBe('202600001');
+    expect(transaction.contratos.create.mock.calls[0][0].data.folio).toBe('2026000001');
   });
 
   it('rechaza contratos de cliente pausado y permite crearlos tras reactivar', async () => {

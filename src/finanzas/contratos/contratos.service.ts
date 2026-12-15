@@ -360,7 +360,7 @@ export class ContratosService {
           }
           const prefijo =
             servicio.codigo_folio === 'APD' ? '' : servicio.codigo_folio;
-          const folio = `${prefijo}${momento.anio}${reserva.ultimo.toString().padStart(5, '0')}`;
+          const folio = `${prefijo}${momento.anio}${reserva.ultimo.toString().padStart(6, '0')}`;
           if (folio.length > 50) {
             throw new ConflictException(
               'El consecutivo supera la longitud del folio contractual',
