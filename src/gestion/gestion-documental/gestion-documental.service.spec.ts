@@ -295,20 +295,20 @@ describe('GestionDocumentalService', () => {
   it('incorpora la versión aprobada al expediente reutilizando el archivo y confirmando el documento', async () => {
     const create = jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'doc1', ...data }));
     const findMany = jest.fn().mockResolvedValue([]);
-    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'Acta de Nacimiento' }) }, documentos_clientes: { create, findMany } };
+    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'Acta de nacimiento certificada' }) }, documentos_clientes: { create, findMany }, $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ maximo: null }]) };
     const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
     const service = new GestionDocumentalService({} as any, {} as any);
     await expect(service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 5 }, version, '  Correcto  ')).resolves.toEqual({
       documento: expect.objectContaining({ id: 'doc1' }),
       archivosReemplazados: [],
     });
-    expect(create).toHaveBeenCalledWith({ data: { cliente_id: 'c1', tipo_documento_id: 5, archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', estatus: 'si', observaciones: 'Correcto', subido_por: auxiliar.id, fecha_carga: version.fecha_carga }, select: expect.any(Object) });
+    expect(create).toHaveBeenCalledWith({ data: { cliente_id: 'c1', tipo_documento_id: 5, archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', estatus: 'si', observaciones: 'Correcto', subido_por: auxiliar.id, fecha_carga: version.fecha_carga, numero_referencia: expect.stringMatching(/^\d{2}-\d{2}-001$/) }, select: expect.any(Object) });
   });
 
   it('no busca duplicados de un tipo que no es único', async () => {
     const create = jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'doc1', ...data }));
     const findMany = jest.fn();
-    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'Otro documento' }) }, documentos_clientes: { create, findMany } };
+    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'Otro documento' }) }, documentos_clientes: { create, findMany }, $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ maximo: null }]) };
     const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
     const service = new GestionDocumentalService({} as any, {} as any);
     await service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 9 }, version, undefined);
@@ -319,7 +319,7 @@ describe('GestionDocumentalService', () => {
     const create = jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'doc1', ...data }));
     const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
     const findMany = jest.fn().mockResolvedValue([{ id: 'viejo', archivo_path: 'viejo.pdf', estatus: 'por_confirmar', _count: { envios_documento: 0, serviciosComplementariosDocumentos: 0 } }]);
-    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'CURP' }) }, documentos_clientes: { create, findMany, deleteMany } };
+    const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'CURP actualizada' }) }, documentos_clientes: { create, findMany, deleteMany }, $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ maximo: null }]) };
     const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
     const service = new GestionDocumentalService({} as any, {} as any);
     await expect(service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 5 }, version, undefined)).resolves.toMatchObject({ archivosReemplazados: ['viejo.pdf'] });
@@ -334,7 +334,7 @@ describe('GestionDocumentalService', () => {
     ]) {
       const create = jest.fn();
       const deleteMany = jest.fn();
-      const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'INE' }) }, documentos_clientes: { create, findMany: jest.fn().mockResolvedValue([vigente]), deleteMany } };
+      const tx = { tipo_documento: { findUnique: jest.fn().mockResolvedValue({ nombre: 'Identificación oficial vigente (INE)' }) }, documentos_clientes: { create, findMany: jest.fn().mockResolvedValue([vigente]), deleteMany }, $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ maximo: null }]) };
       const version = { archivo_path: 'clave.pdf', nombre_archivo_original: 'doc.pdf', mime_type: 'application/pdf', subido_por: auxiliar.id, fecha_carga: new Date('2026-01-01T00:00:00Z') };
       const service = new GestionDocumentalService({} as any, {} as any);
       await expect(service.incorporarVersionAprobada(tx as any, { cliente_id: 'c1', tipo_documento_id: 5 }, version, undefined)).rejects.toBeInstanceOf(ConflictException);

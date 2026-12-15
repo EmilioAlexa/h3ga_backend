@@ -16,7 +16,7 @@ export const LIMITE_LISTADO_CORRECCIONES = 500;
 export const TIPO_UNIFICACION_NSS = 'Unificación de NSS (Duplicidad / Multiplicidad)';
 
 // Documentos del catálogo tipo_documento que usa el módulo «Correcciones» (se buscan por nombre).
-export const DOCUMENTO_UNIFICACION_NSS = 'Certificación de regularización y/o corrección de datos personales del asegurado (IMSS)';
+export const DOCUMENTO_UNIFICACION_NSS = 'Certificación de regularización de datos personales';
 export const DOCUMENTOS_RECUPERACION = ['Constancia de Aclaración de Semanas Cotizadas (IMSS)', 'Solicitud de Reintegro de Recursos (AFORE)'];
 
 const FASES = [2, 3, 4] as const;
@@ -93,7 +93,7 @@ export class CorreccionesLecturaService {
           },
         },
         documentos_clientes: {
-          where: { tipo_documento: { nombre: { in: [DOCUMENTO_UNIFICACION_NSS, ...DOCUMENTOS_RECUPERACION] } } },
+          where: { eliminado_en: null, tipo_documento: { nombre: { in: [DOCUMENTO_UNIFICACION_NSS, ...DOCUMENTOS_RECUPERACION] } } },
           select: { tipo_documento: { select: { nombre: true } } },
         },
       },

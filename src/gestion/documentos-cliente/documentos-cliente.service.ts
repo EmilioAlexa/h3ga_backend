@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
 import { clienteAccesible, UsuarioClientes } from '../clientes/acceso-cliente';
+import { CATALOGO_TIPOS_DOCUMENTO, ETIQUETA_GRUPO, NOMBRES_CATALOGO } from './catalogo-tipos-documento';
 import { DocumentoClienteRespuesta, TipoDocumentoRespuesta } from './dto/documento-cliente-respuesta.dto';
 
 export const DOCUMENTO_NO_ENCONTRADO = 'Documento no encontrado.';
@@ -55,7 +56,7 @@ export class DocumentosClienteService {
   async listar(usuario: UsuarioClientes, clienteId: string): Promise<DocumentoClienteRespuesta[]> {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     const filas = await this.prisma.documentos_clientes.findMany({
-      where: { cliente_id: cliente.id },
+      where: { cliente_id: cliente.id, eliminado_en: null },
       select: SELECT_PUBLICO,
       orderBy: [{ fecha_carga: 'asc' }, { id: 'asc' }],
     });
@@ -65,7 +66,7 @@ export class DocumentosClienteService {
   // El documento debe ser de ESE cliente (404 si es de otro).
   async obtener(usuario: UsuarioClientes, clienteId: string, documentoId: string): Promise<DocumentoClienteRespuesta> {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
-    const fila = await this.prisma.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: cliente.id }, select: SELECT_PUBLICO });
+    const fila = await this.prisma.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: cliente.id, eliminado_en: null }, select: SELECT_PUBLICO });
     if (!fila) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
     return aRespuesta(fila);
   }
@@ -75,7 +76,7 @@ export class DocumentosClienteService {
   async descargar(usuario: UsuarioClientes, clienteId: string, documentoId: string) {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     const fila = await this.prisma.documentos_clientes.findFirst({
-      where: { id: documentoId, cliente_id: cliente.id },
+      where: { id: documentoId, cliente_id: cliente.id, eliminado_en: null },
       select: { archivo_path: true, nombre_archivo_original: true, mime_type: true },
     });
     if (!fila) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
@@ -92,8 +93,14 @@ export class DocumentosClienteService {
     };
   }
 
-  // Catálogo completo, ordenado por id.
-  listarTiposDocumento(): Promise<TipoDocumentoRespuesta[]> {
-    return this.prisma.tipo_documento.findMany({ select: { id: true, nombre: true }, orderBy: { id: 'asc' } });
+  // Catálogo seleccionable al añadir un documento: exactamente los de la matriz documental, por grupo y en el orden del Excel. Los
+  // tipos antiguos fuera de la matriz siguen en la tabla (para los documentos ya subidos) pero no se listan.
+  async listarTiposDocumento(): Promise<TipoDocumentoRespuesta[]> {
+    const filas = await this.prisma.tipo_documento.findMany({ where: { nombre: { in: [...NOMBRES_CATALOGO] } }, select: { id: true, nombre: true } });
+    const idPorNombre = new Map(filas.map((f) => [f.nombre, f.id]));
+    return CATALOGO_TIPOS_DOCUMENTO.flatMap((t, indice) => {
+      const id = idPorNombre.get(t.nombre);
+      return id === undefined ? [] : [{ id, nombre: t.nombre, grupo: ETIQUETA_GRUPO[t.grupo], orden: indice + 1 }];
+    });
   }
 }

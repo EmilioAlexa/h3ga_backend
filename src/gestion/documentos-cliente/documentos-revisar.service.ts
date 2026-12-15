@@ -28,11 +28,10 @@ export class DocumentosRevisarService {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     exigirNoPausado(cliente);
     const observaciones = dto.observaciones === undefined ? undefined : dto.observaciones?.trim() || null;
-    const numeroReferencia = dto.numero_referencia === undefined ? undefined : dto.numero_referencia?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
       // Bloquea el documento para serializar revisiones concurrentes del mismo registro.
-      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d WHERE d.id = ${documentoId}::uuid AND d.cliente_id = ${cliente.id}::uuid FOR UPDATE`;
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d WHERE d.id = ${documentoId}::uuid AND d.cliente_id = ${cliente.id}::uuid AND d.eliminado_en IS NULL FOR UPDATE`;
       if (!rows.length) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
       const doc = await tx.documentos_clientes.findUnique({
         where: { id: documentoId },
@@ -52,7 +51,7 @@ export class DocumentosRevisarService {
       const data: Prisma.documentos_clientesUpdateInput = {};
       if (dto.estatus !== undefined) data.estatus = dto.estatus;
       if (observaciones !== undefined) data.observaciones = observaciones;
-      if (numeroReferencia !== undefined) data.numero_referencia = numeroReferencia;
+      // El folio (numero_referencia) es inmutable: se acepta en el DTO por contrato pero se ignora.
       const fila = await tx.documentos_clientes.update({ where: { id: documentoId }, data, select: SELECT_PUBLICO });
       return aRespuesta(fila);
     });

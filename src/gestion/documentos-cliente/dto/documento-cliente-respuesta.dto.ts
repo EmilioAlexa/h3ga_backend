@@ -21,5 +21,7 @@ export class DocumentoClienteRespuesta {
 
 export class TipoDocumentoRespuesta {
   @ApiProperty({ example: 1 }) id: number;
-  @ApiProperty({ example: 'Acta de Nacimiento' }) nombre: string;
+  @ApiProperty({ example: 'Acta de nacimiento certificada' }) nombre: string;
+  @ApiProperty({ example: 'Documentos cliente', description: 'Grupo de la matriz documental.' }) grupo: string;
+  @ApiProperty({ example: 1, description: 'Posición en el orden del Excel (1-47).' }) orden: number;
 }

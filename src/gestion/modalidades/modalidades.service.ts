@@ -3,15 +3,15 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
 import { CargarDocumentoModalidadDto, EditarDocumentoModalidadDto } from './dto/documentos-modalidad.dto';
-import { validarArchivoModalidad } from './documento-modalidad.validator';
+import { validarArchivoModalidad, validarNombreDocumentoModalidad } from './documento-modalidad.validator';
 import { ActualizarModalidadDto, GuardarModalidadesDto, QueryModalidadesAgendaDto, QueryModalidadesClientesDto } from './dto/modalidades.dto';
-import { assertAsesor, CAMPOS, clasificarEvento, clasificarFecha, modalidadDeEtapa, modalidadValida, MODALIDADES, seleccionActual, validarFases, validarSeleccion } from './modalidades.rules';
+import { assertAsesor, CAMPOS, clasificarEvento, clasificarFecha, estadoGeneral, ESTADOS, ESTADOS_ALTERNATIVOS, modalidadDeEtapa, modalidadValida, MODALIDADES, seleccionActual, validarFases, validarSeleccion } from './modalidades.rules';
 import type { Modalidad, UsuarioModalidades } from './modalidades.rules';
+import { exigirTipoEnCatalogo } from '../documentos-cliente/folio-documento';
 
 const appInclude = { seguimientos: true, diagnostico_especializado: { select: { cliente_id: true } } } satisfies Prisma.modalidades_aplicacionInclude;
 type Aplicacion = Prisma.modalidades_aplicacionGetPayload<{ include: typeof appInclude }>;
 const clienteSelect = { id: true, nombre: true, apellido_paterno: true, apellido_materno: true, fecha_ingreso: true, nss: true, semanas_imss_reconocidas: true, afore: { select: { id: true, nombre: true } }, regimen_principal: { select: { id: true, nombre: true } } } satisfies Prisma.clientesSelect;
-const ESTATUS: Record<string, string> = { 'Por iniciar': 'pendiente', 'En proceso cliente': 'en_proceso', 'En proceso asesor': 'en_proceso', 'En proceso Instituto': 'en_proceso', Finalizado: 'completado', Bloqueado: 'excepcion', Cancelado: 'excepcion', Detenido: 'excepcion' };
 const documentoSelect = { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, numero_referencia: true, fecha_carga: true, observaciones: true, subido_por: true, etapa_tramite_id: true, tipo_documento: { select: { nombre: true } }, etapa_tramite: { select: { cliente_id: true, etapas_proceso: { select: { numero_paso: true, nombre: true } } } } } satisfies Prisma.documentos_clientesSelect;
 
 @Injectable()
@@ -32,7 +32,7 @@ export class ModalidadesService {
   }
 
   private async documentoModalidad(clienteId: string, etapaId: string, documentoId: string, db: Prisma.TransactionClient = this.prisma) {
-    const doc = await db.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: clienteId, etapa_tramite_id: etapaId }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
+    const doc = await db.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: clienteId, etapa_tramite_id: etapaId, eliminado_en: null }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
     if (!doc) throw new NotFoundException('Documento no encontrado en la modalidad');
     if (doc.etapa_tramite?.cliente_id !== clienteId) throw new ConflictException('Documento asociado a etapa de otro cliente');
     return doc;
@@ -45,7 +45,7 @@ export class ModalidadesService {
   }
 
   private async documentosCliente(clienteId: string) {
-    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
+    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, eliminado_en: null }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
     return rows.map((doc) => {
       if (doc.etapa_tramite && doc.etapa_tramite.cliente_id !== clienteId) throw new ConflictException('Documento asociado a etapa de otro cliente');
       return { ...doc, estatus: doc.estatus ?? 'por_confirmar', modalidad: doc.etapa_tramite ? modalidadDeEtapa(doc.etapa_tramite.etapas_proceso) : null, general: doc.etapa_tramite_id === null };
@@ -56,7 +56,7 @@ export class ModalidadesService {
     await this.cliente(clienteId, user);
     const m = modalidadValida(modalidad);
     const etapaId = await this.etapaModalidad(clienteId, m);
-    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, etapa_tramite_id: etapaId }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
+    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, etapa_tramite_id: etapaId, eliminado_en: null }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
     return rows.map((doc) => {
       if (doc.etapa_tramite?.cliente_id !== clienteId || modalidadDeEtapa(doc.etapa_tramite.etapas_proceso) !== m) throw new ConflictException('Relación documental inconsistente');
       return { ...doc, estatus: doc.estatus ?? 'por_confirmar', modalidad: m, general: false };
@@ -72,10 +72,10 @@ export class ModalidadesService {
     try {
       return await this.conBloqueo(clienteId, user, async (tx) => {
         const etapaId = await this.etapaModalidad(clienteId, m, tx);
-        if (!await tx.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id }, select: { id: true } })) throw new BadRequestException('El tipo de documento no existe');
+        await exigirTipoEnCatalogo(tx, dto.tipo_documento_id);
         try { key = await this.storage.save(file); }
         catch { throw new ServiceUnavailableException('No se pudo almacenar el archivo'); }
-        const doc = await tx.documentos_clientes.create({ data: { cliente_id: clienteId, etapa_tramite_id: etapaId, tipo_documento_id: dto.tipo_documento_id, archivo_path: key, nombre_archivo_original: file.originalname, mime_type: file.mimetype, subido_por: user.id, observaciones: dto.observaciones, numero_referencia: dto.numero_referencia }, select: documentoSelect });
+        const doc = await tx.documentos_clientes.create({ data: { cliente_id: clienteId, etapa_tramite_id: etapaId, tipo_documento_id: dto.tipo_documento_id, archivo_path: key, nombre_archivo_original: file.originalname, mime_type: file.mimetype, subido_por: user.id }, select: documentoSelect });
         return { ...doc, estatus: doc.estatus ?? 'por_confirmar', modalidad: m, general: false };
       });
     } catch (error) {
@@ -93,43 +93,56 @@ export class ModalidadesService {
     }
   }
 
-  async editarDocumento(clienteId: string, modalidad: string, documentoId: string, dto: EditarDocumentoModalidadDto, user: UsuarioModalidades) {
+  async editarDocumento(clienteId: string, modalidad: string, documentoId: string, dto: EditarDocumentoModalidadDto, file: Express.Multer.File | undefined, user: UsuarioModalidades) {
     assertAsesor(user);
     const m = modalidadValida(modalidad);
-    if (!Object.keys(dto).length || Object.keys(dto).some((key) => !['observaciones', 'numero_referencia'].includes(key))) throw new BadRequestException('Metadatos no admitidos');
+    if (!file && !Object.keys(dto).length) throw new BadRequestException('Se requiere al menos un cambio');
+    if (Object.keys(dto).some((key) => !['tipo_documento_id', 'nombre_archivo_original', 'modalidad_destino'].includes(key))) throw new BadRequestException('Metadatos no admitidos');
+    if (dto.nombre_archivo_original === null || dto.modalidad_destino === null) throw new BadRequestException('Los campos de edición no admiten null');
+    if (file) validarArchivoModalidad(file);
+    if (dto.tipo_documento_id !== undefined && (!Number.isInteger(dto.tipo_documento_id) || dto.tipo_documento_id < 1 || dto.tipo_documento_id > 32767)) throw new BadRequestException('Tipo de documento inválido');
     return this.conBloqueo(clienteId, user, async (tx) => {
       const etapaId = await this.etapaModalidad(clienteId, m, tx);
-      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM documentos_clientes WHERE id = ${documentoId}::uuid AND cliente_id = ${clienteId}::uuid AND etapa_tramite_id = ${etapaId}::uuid FOR UPDATE`;
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM documentos_clientes WHERE id = ${documentoId}::uuid AND cliente_id = ${clienteId}::uuid AND etapa_tramite_id = ${etapaId}::uuid AND eliminado_en IS NULL FOR UPDATE`;
       if (!locked.length) throw new NotFoundException('Documento no encontrado en la modalidad');
       const doc = await this.documentoModalidad(clienteId, etapaId, documentoId, tx);
       if (doc.estatus === 'si' || doc._count.envios_documento || doc._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado');
-      const updated = await tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}), ...(dto.numero_referencia !== undefined ? { numero_referencia: dto.numero_referencia } : {}) }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
-      return this.metadatosDocumento(updated, m);
+      const destino = dto.modalidad_destino ? modalidadValida(dto.modalidad_destino) : m;
+      const etapaDestinoId = destino === m ? etapaId : await this.etapaModalidad(clienteId, destino, tx);
+      if (dto.tipo_documento_id !== undefined) await exigirTipoEnCatalogo(tx, dto.tipo_documento_id);
+      const nombre = dto.nombre_archivo_original === undefined
+        ? (file ? validarNombreDocumentoModalidad(file.originalname, file.mimetype) : undefined)
+        : validarNombreDocumentoModalidad(dto.nombre_archivo_original, file?.mimetype ?? doc.mime_type);
+      let nuevaClave: string | undefined;
+      if (file) {
+        try { nuevaClave = await this.storage.save(file); }
+        catch { throw new ServiceUnavailableException('No se pudo almacenar el archivo de reemplazo'); }
+      }
+      try {
+        const updated = await tx.documentos_clientes.update({ where: { id: documentoId }, data: {
+          ...(dto.tipo_documento_id !== undefined ? { tipo_documento_id: dto.tipo_documento_id } : {}),
+          ...(nombre !== undefined ? { nombre_archivo_original: nombre } : {}),
+          ...(etapaDestinoId !== etapaId ? { etapa_tramite_id: etapaDestinoId } : {}),
+          ...(nuevaClave ? { archivo_path: nuevaClave, mime_type: file!.mimetype } : {}),
+        }, select: { ...documentoSelect, archivo_path: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
+        return this.metadatosDocumento(updated, destino);
+      } catch (error) {
+        if (nuevaClave) this.logger.error(`Reemplazo documental sin confirmar; conciliar archivo nuevo y anterior. documento=${documentoId} actor=${user.id}`);
+        throw error;
+      }
     });
   }
 
   async eliminarDocumento(clienteId: string, modalidad: string, documentoId: string, user: UsuarioModalidades): Promise<void> {
     assertAsesor(user);
     const m = modalidadValida(modalidad);
-    let deleteAttempted = false;
-    try {
-      await this.conBloqueo(clienteId, user, async (tx) => {
-        const etapaId = await this.etapaModalidad(clienteId, m, tx);
-        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM documentos_clientes WHERE id = ${documentoId}::uuid AND cliente_id = ${clienteId}::uuid AND etapa_tramite_id = ${etapaId}::uuid FOR UPDATE`;
-        if (!locked.length) throw new NotFoundException('Documento no encontrado en la modalidad');
-        const doc = await this.documentoModalidad(clienteId, etapaId, documentoId, tx);
-        if (doc.estatus === 'si' || doc._count.envios_documento || doc._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado');
-        this.logger.warn(`Eliminación documental iniciada; conciliar almacenamiento. documento=${documentoId} actor=${user.id}`);
-        deleteAttempted = true;
-        await tx.documentos_clientes.delete({ where: { id: documentoId } });
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') throw new ConflictException('Documento referenciado');
-      if (error instanceof NotFoundException || error instanceof ConflictException) throw error;
-      if (deleteAttempted) this.logger.error(`Resultado de eliminación no confirmado; conciliar documento=${documentoId} actor=${user.id}`);
-      throw new ServiceUnavailableException('No se pudo confirmar la eliminación; requiere revisión');
-    }
-    this.logger.warn(`Registro eliminado; archivo conservado para conciliación. documento=${documentoId} actor=${user.id}`);
+    await this.conBloqueo(clienteId, user, async (tx) => {
+      const etapaId = await this.etapaModalidad(clienteId, m, tx);
+      const locked = await tx.$queryRaw<{ id: string; eliminado_en: Date | null }[]>`SELECT id, eliminado_en FROM documentos_clientes WHERE id = ${documentoId}::uuid AND cliente_id = ${clienteId}::uuid AND etapa_tramite_id = ${etapaId}::uuid FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Documento no encontrado en la modalidad');
+      if (locked[0].eliminado_en !== null) return;
+      await tx.documentos_clientes.update({ where: { id: documentoId }, data: { eliminado_en: new Date(), eliminado_por: user.id } });
+    });
   }
 
   async obtenerDocumento(clienteId: string, modalidad: string, documentoId: string, user: UsuarioModalidades) {
@@ -153,10 +166,10 @@ export class ModalidadesService {
       db.estatus_tramite.findMany({ orderBy: { nombre: 'asc' } }),
     ]);
     validarFases(fases);
-    const estatus = estados.filter((e) => ESTATUS[e.nombre] === e.categoria);
+    const estatus = estados.filter((e) => ESTADOS.includes(e.nombre));
     if (new Set(estatus.map((e) => e.nombre)).size !== estatus.length) throw new ConflictException('El catálogo contiene estatus semánticamente duplicados');
-    if (!estatus.some((e) => e.nombre === 'Finalizado' && e.categoria === 'completado')) throw new ConflictException('Falta el estatus de finalización compatible');
-    return { fases, estatus: estatus.map((e) => ({ ...e, etiqueta: e.nombre === 'Finalizado' ? 'Concluido' : e.nombre, terminal: e.categoria === 'completado' })) };
+    if (estatus.length !== ESTADOS.length || ESTADOS.some((nombre) => !estatus.some((e) => e.nombre === nombre))) throw new ConflictException('Faltan los ocho estados aprobados en el catálogo');
+    return { fases, estatus: estatus.map((e) => ({ ...e, etiqueta: e.nombre, terminal: e.nombre === 'Concluido', alternativo: ESTADOS_ALTERNATIVOS.includes(e.nombre) })) };
   }
 
   // Todos los escritores del módulo adquieren la misma fila ANTES de leer la aplicación.
@@ -206,6 +219,7 @@ export class ModalidadesService {
     }
     return {
       id: row.id, cliente_id: row.cliente_id, tipo_modalidad: row.tipo_modalidad,
+      estado_general: estadoGeneral(seleccionActual(row).map((m) => catalogos.estatus.find((e) => e.id === row[CAMPOS[m].estatus])!.nombre)),
       creado_el: row.creado_el, actualizado_el: row.actualizado_el,
       valores_historicos_compartidos: {
         fecha_cita_imss: row.fecha_cita_imss, ultimo_salario_diario_registrado: row.ultimo_salario_diario_registrado,
@@ -239,7 +253,7 @@ export class ModalidadesService {
       const diagnostico = await tx.diagnostico_especializado.findUnique({ where: { cliente_id: clienteId }, select: { id: true } });
       if (!diagnostico) throw new ConflictException('Se requiere el diagnóstico especializado del cliente');
       const cats = await this.catalogos(user, tx);
-      const inicial = cats.estatus.find((e) => e.nombre === 'Por iniciar' && e.categoria === 'pendiente');
+      const inicial = cats.estatus.find((e) => e.nombre === 'Prospecto');
       if (!inicial) throw new ConflictException('Falta el estatus inicial compatible');
       const nuevos = dto.modalidades.filter((m) => !original?.[CAMPOS[m].aplica]);
       if (original && nuevos.length === 0) return this.resumen(original, cats);
@@ -272,11 +286,16 @@ export class ModalidadesService {
       this.resumen(row, cats); // No corregir silenciosamente un catálogo histórico incompatible.
       if (dto.fase_id !== undefined && !cats.fases.some((f) => f.id === dto.fase_id)) throw new BadRequestException('Fase inexistente');
       if (dto.estatus_id !== undefined && !cats.estatus.some((e) => e.id === dto.estatus_id)) throw new BadRequestException('Estatus inexistente o incompatible');
-      const previo = cats.estatus.find((e) => e.id === row[c.estatus]);
-      if (previo?.terminal && ((dto.estatus_id !== undefined && dto.estatus_id !== previo.id) || (dto.fase_id !== undefined && dto.fase_id !== row[c.fase]))) throw new ConflictException('La reactivación de una modalidad concluida requiere una política aprobada');
+      const faseSolicitada = cats.fases.find((f) => f.id === dto.fase_id);
+      const estadoSolicitado = cats.estatus.find((e) => e.id === dto.estatus_id);
+      const alternativo = estadoSolicitado && ESTADOS_ALTERNATIVOS.includes(estadoSolicitado.nombre);
+      if (alternativo && faseSolicitada && faseSolicitada.id !== row[c.fase]) throw new BadRequestException('Un estado alternativo conserva la fase actual');
+      if (faseSolicitada && estadoSolicitado && !alternativo && faseSolicitada.nombre !== estadoSolicitado.nombre) throw new BadRequestException('Fase y estado incompatibles');
+      const faseFinal = alternativo ? row[c.fase] : (faseSolicitada?.id ?? (estadoSolicitado ? cats.fases.find((f) => f.nombre === estadoSolicitado.nombre)?.id : undefined));
+      const estadoFinal = estadoSolicitado?.id ?? (faseSolicitada ? cats.estatus.find((e) => e.nombre === faseSolicitada.nombre)?.id : undefined);
       const now = new Date();
       await tx.modalidades_aplicacion.update({ where: { id: row.id }, data: {
-        actualizado_el: now, ...(dto.fase_id !== undefined ? { [c.fase]: dto.fase_id } : {}), ...(dto.estatus_id !== undefined ? { [c.estatus]: dto.estatus_id } : {}),
+        actualizado_el: now, ...(faseFinal !== undefined ? { [c.fase]: faseFinal } : {}), ...(estadoFinal !== undefined ? { [c.estatus]: estadoFinal } : {}),
       } });
       await tx.modalidades_seguimiento.update({ where: { modalidad_aplicacion_id_modalidad: { modalidad_aplicacion_id: row.id, modalidad: m } }, data: {
         actualizado_el: now, actualizado_por: user.id,
@@ -343,7 +362,7 @@ export class ModalidadesService {
     } });
     return { cliente: await this.cliente(clienteId, user), seguimiento, diagnostico_referencia: diagnostico, etapa_referencia: etapas[0] ?? null,
       valores_historicos_compartidos: resumen!.valores_historicos_compartidos,
-      limitaciones: { etapa_no_disponible: etapas.length === 0, sincronizacion_etapa_modalidad: false, finales_alternativos_pendientes: true } };
+      limitaciones: { etapa_no_disponible: etapas.length === 0, sincronizacion_etapa_modalidad: false, finales_alternativos_pendientes: false } };
   }
 
   async agenda(q: QueryModalidadesAgendaDto, user: UsuarioModalidades) {

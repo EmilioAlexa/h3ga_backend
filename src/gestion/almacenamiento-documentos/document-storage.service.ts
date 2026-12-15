@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -26,7 +26,19 @@ export class DocumentStorageService {
     const extension = EXTENSIONS[file.mimetype];
     if (!extension) throw new BadRequestException('Tipo de archivo no permitido');
     const key = `${randomUUID()}${extension}`;
-    await this.almacen.guardar(key, file.buffer, file.mimetype);
+    try { await this.almacen.guardar(key, file.buffer, file.mimetype); }
+    catch {
+      // Un proveedor puede haber escrito el objeto y haber fallado al confirmar la respuesta.
+      try {
+        await this.removeStrict(key);
+        const restante = await this.get(key);
+        restante.stream.destroy();
+        throw new ServiceUnavailableException('No se pudo confirmar la limpieza del archivo nuevo');
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw new ServiceUnavailableException('No se pudo confirmar la limpieza del archivo nuevo');
+      }
+      throw new ServiceUnavailableException('No se pudo guardar el archivo');
+    }
     return key;
   }
   async get(key: string) {
@@ -40,6 +52,11 @@ export class DocumentStorageService {
     }
   }
   async remove(key: string) { try { await this.almacen.borrar(key); } catch { /* no expose storage details */ } }
+  // Para flujos que deben confirmar la eliminación física. Mantiene remove() compatible con sus consumidores actuales.
+  async removeStrict(key: string): Promise<void> {
+    try { await this.almacen.borrar(key); }
+    catch { throw new ServiceUnavailableException('No se pudo confirmar la eliminación del archivo'); }
+  }
 }
 
 // Directorio local de siempre: `storage.localPath` (LOCAL_STORAGE_PATH) relativo al directorio de trabajo.

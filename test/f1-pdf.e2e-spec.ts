@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BaseF1, iniciarBaseF1 } from './f1-base';
-import { textoDePdf } from './texto-de-pdf';
+import { textoDePdf, textosPorPagina } from './texto-de-pdf';
 
 // GET /api/clientes/:clienteId/diagnostico/pdf del F1 por HTTP contra PostgreSQL de pruebas real. Portada de CP-137 a CP-140 de Isaac
 // (PDF incompleto 409, completo, fórmula, roles) más: sin diagnóstico (409), lista de faltantes, nombre del archivo, cliente pausado,
@@ -148,6 +148,28 @@ describe('F1: PDF con PostgreSQL de pruebas', () => {
     expect(await b.prisma.diagnostico_especializado.findUniqueOrThrow({ where: { id: d } })).toEqual(antes);
     const etapa = await b.prisma.etapas_tramite.findFirstOrThrow({ where: { cliente_id: c, etapas_proceso: { numero_paso: 1 } }, select: { avance_porcentaje: true, estatus_tramite: { select: { nombre: true } } } });
     expect(etapa).toEqual({ avance_porcentaje: 0, estatus_tramite: { nombre: 'Por iniciar' } });
+  });
+
+  it('sección 2: lista los 15 tipos de documento del F1 (los 9 de siempre y los 6 de la matriz), sin duplicados, con su estado y sin romper la paginación', async () => {
+    const { c, d } = await completo('doc15');
+    const tipos = await b.prisma.tipo_documento_diagnostico.findMany({ orderBy: { id: 'asc' } });
+    expect(tipos).toHaveLength(15);
+    // El diagnóstico ya tenía documentos de los viejos y ahora también de los nuevos.
+    await b.prisma.diagnostico_documentos.createMany({ data: [{ diagnostico_id: d, tipo_documento_id: tipos[0].id, recibido: true }, { diagnostico_id: d, tipo_documento_id: tipos[9].id, recibido: false, observaciones: 'Falta acta certificada' }, { diagnostico_id: d, tipo_documento_id: tipos[14].id, recibido: true }] });
+    const r = await pedir(c, b.tokens.A).expect(200);
+    const pdf = r.body as Buffer;
+    const paginas = (await textosPorPagina(pdf)).map((p) => p.replace(/\s+/g, ' '));
+    const texto = paginas.join(' ');
+    const seccion2 = texto.slice(texto.indexOf('2. Documentos requeridos'), texto.indexOf('3. Determinación del régimen'));
+    let desde = 0;
+    for (const t of tipos) {
+      const donde = seccion2.indexOf(t.nombre.replace(/\s+/g, ' '), desde);
+      expect({ nombre: t.nombre, donde: donde >= 0 }).toEqual({ nombre: t.nombre, donde: true });
+      desde = donde + t.nombre.length;
+    }
+    expect(seccion2).toContain('Falta acta certificada');
+    expect(paginas.findIndex((p) => p.includes('Firma del cliente'))).toBe(paginas.findIndex((p) => p.includes('Firma del asesor')));
+    expect(paginas.findIndex((p) => p.includes('LFPDPPP'))).toBe(paginas.findIndex((p) => p.includes('Firma del cliente')));
   });
 
   it('muchos datos: varias páginas, listas largas y textos largos sin romper ni responder 500', async () => {

@@ -33,7 +33,7 @@ export class ModalidadesController {
   @ApiOkResponse({ schema: clientesSchema, description: '{ data: clientes con seguimiento independiente e históricos, pagination: { page, limit, total, totalPages } }' })
   clientes(@Query() q: QueryModalidadesClientesDto, @CurrentUser() u: UsuarioModalidades) { return this.service.findClientes(q, u); }
 
-  @Get('catalogos') @ApiOperation({ summary: 'RF-18/22 — Cinco fases y estatus compatibles; Concluido usa Finalizado' })
+  @Get('catalogos') @ApiOperation({ summary: 'RF-18/22 — Seis fases y ocho estados de Modalidades; requiere catálogos persistidos' })
   @ApiOkResponse({ schema: catalogosSchema, description: '{ fases: [{id,nombre,orden}], estatus: catálogo con etiqueta y terminal }' })
   catalogos(@CurrentUser() u: UsuarioModalidades) { return this.service.catalogos(u); }
 
@@ -86,23 +86,26 @@ export class ModalidadesController {
   @ApiParam({ name: 'modalidad', enum: [...MODALIDADES] })
   @UseInterceptors(FileInterceptor('archivo', { storage: memoryStorage(), limits: { fileSize: LIMITE_DOCUMENTO_MODALIDAD } }))
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', required: ['archivo', 'tipo_documento_id'], properties: { archivo: { type: 'string', format: 'binary' }, tipo_documento_id: { type: 'integer', minimum: 1, maximum: 32767 }, observaciones: { type: 'string', maxLength: 4000 }, numero_referencia: { type: 'string', maxLength: 200 } } } })
+  @ApiBody({ schema: { type: 'object', required: ['archivo', 'tipo_documento_id'], properties: { archivo: { type: 'string', format: 'binary' }, tipo_documento_id: { type: 'integer', minimum: 1, maximum: 32767 } } } })
   @ApiCreatedResponse({ schema: documentoModalidadSchema, description: 'Metadatos del documento creado; sin clave de almacenamiento.' })
   @ApiPayloadTooLargeResponse({ description: 'Archivo mayor a 10 MiB.' })
   @ApiServiceUnavailableResponse({ description: 'No se pudo confirmar la limpieza tras un fallo de persistencia.' })
   cargarDocumento(@Param('clienteId', ParseUUIDPipe) clienteId: string, @Param('modalidad') modalidad: string, @Body() dto: CargarDocumentoModalidadDto, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: UsuarioModalidades) { return this.service.cargarDocumento(clienteId, modalidad, dto, file, user); }
 
   @Patch('clientes/:clienteId/modalidades/:modalidad/documentos/:documentoId')
-  @ApiOperation({ summary: 'Editar observaciones o referencia de documento no confirmado ni referenciado; no reemplaza archivo' })
+  @ApiOperation({ summary: 'Editar tipo, nombre, modalidad o archivo de documento no confirmado ni referenciado' })
   @ApiParam({ name: 'modalidad', enum: [...MODALIDADES] })
+  @UseInterceptors(FileInterceptor('archivo', { storage: memoryStorage(), limits: { fileSize: LIMITE_DOCUMENTO_MODALIDAD } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', properties: { archivo: { type: 'string', format: 'binary' }, tipo_documento_id: { type: 'integer', minimum: 1, maximum: 32767 }, nombre_archivo_original: { type: 'string', maxLength: 255 }, modalidad_destino: { type: 'string', enum: [...MODALIDADES] } } } })
   @ApiOkResponse({ schema: documentoModalidadSchema, description: 'Metadatos actualizados; sin clave de almacenamiento.' })
-  editarDocumento(@Param('clienteId', ParseUUIDPipe) clienteId: string, @Param('modalidad') modalidad: string, @Param('documentoId', ParseUUIDPipe) documentoId: string, @Body() dto: EditarDocumentoModalidadDto, @CurrentUser() user: UsuarioModalidades) { return this.service.editarDocumento(clienteId, modalidad, documentoId, dto, user); }
+  @ApiPayloadTooLargeResponse({ description: 'Archivo mayor a 10 MiB.' })
+  editarDocumento(@Param('clienteId', ParseUUIDPipe) clienteId: string, @Param('modalidad') modalidad: string, @Param('documentoId', ParseUUIDPipe) documentoId: string, @Body() dto: EditarDocumentoModalidadDto, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: UsuarioModalidades) { return this.service.editarDocumento(clienteId, modalidad, documentoId, dto, file, user); }
 
   @Delete('clientes/:clienteId/modalidades/:modalidad/documentos/:documentoId') @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Eliminar registro no confirmado ni referenciado', description: 'Conserva el archivo físico para conciliación según la política documental vigente.' })
+  @ApiOperation({ summary: 'Eliminar lógicamente un documento de Modalidades', description: 'Conserva registro, archivo y referencias. La operación es idempotente y requiere la migración documental preparada.' })
   @ApiParam({ name: 'modalidad', enum: [...MODALIDADES] })
-  @ApiNoContentResponse({ description: 'Registro eliminado; archivo conservado para conciliación.' })
-  @ApiServiceUnavailableResponse({ description: 'El resultado de la eliminación no se pudo confirmar.' })
+  @ApiNoContentResponse({ description: 'Documento eliminado lógicamente o ya eliminado; conserva la auditoría original.' })
   eliminarDocumento(@Param('clienteId', ParseUUIDPipe) clienteId: string, @Param('modalidad') modalidad: string, @Param('documentoId', ParseUUIDPipe) documentoId: string, @CurrentUser() user: UsuarioModalidades) { return this.service.eliminarDocumento(clienteId, modalidad, documentoId, user); }
 
   @Get('clientes/:clienteId/modalidades/:modalidad/documentos/:documentoId/visualizar')

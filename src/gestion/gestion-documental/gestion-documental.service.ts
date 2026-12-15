@@ -10,13 +10,15 @@ import { validarDocumento } from './documento-expediente.validator';
 import { assertAsesor, CAMPOS, modalidadDeEtapa, seleccionActual } from '../modalidades/modalidades.rules';
 import { REEMPLAZO_BLOQUEADO } from '../documentos-cliente/documentos-subir.service';
 import { TIPOS_DOCUMENTO_UNICOS } from '../documentos-cliente/reglas-archivo';
+import { Reloj } from '../../common/fechas';
+import { exigirTipoEnCatalogo, siguienteFolio } from '../documentos-cliente/folio-documento';
 
 const documentoSelect = { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, numero_referencia: true, fecha_carga: true, observaciones: true, subido_por: true, etapa_tramite_id: true, tipo_documento: { select: { nombre: true } }, etapa_tramite: { select: { cliente_id: true, etapas_proceso: { select: { numero_paso: true, nombre: true } } } } } satisfies Prisma.documentos_clientesSelect;
 
 @Injectable()
 export class GestionDocumentalService {
   private readonly logger = new Logger(GestionDocumentalService.name);
-  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService, private readonly reloj: Reloj = new Reloj()) {}
 
   async findTareas(user: CurrentUser) {
     this.requireAuxiliar(user);
@@ -25,7 +27,7 @@ export class GestionDocumentalService {
 
   async findExpediente(clienteId: string, user: CurrentUser) {
     await this.assertClienteAutorizado(clienteId, user);
-    const cliente = await this.prisma.clientes.findUnique({ where: { id: clienteId }, select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true, asesor_id: true, documentos_clientes: { select: { id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, tipo_documento: { select: { nombre: true } } }, orderBy: { fecha_carga: 'desc' } } } });
+    const cliente = await this.prisma.clientes.findUnique({ where: { id: clienteId }, select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true, asesor_id: true, documentos_clientes: { where: { eliminado_en: null }, select: { id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, tipo_documento: { select: { nombre: true } } }, orderBy: { fecha_carga: 'desc' } } } });
     if (!cliente || user.roles.nombre !== 'asesor') return cliente;
     const etapas = await this.prisma.etapas_tramite.findMany({
       where: { cliente_id: clienteId, clientes: { asesor_id: user.id }, etapas_proceso: { numero_paso: { gte: 8, lte: 14 } }, pension_final_datos_tramite: { isNot: null } },
@@ -96,7 +98,7 @@ export class GestionDocumentalService {
       const etapa = await this.prisma.etapas_tramite.findFirst({ where: { id: query.etapa_tramite_id, cliente_id: clienteId }, select: { id: true } });
       if (!etapa) throw new NotFoundException('Etapa no encontrada en el cliente');
     }
-    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, ...(query.etapa_tramite_id ? { etapa_tramite_id: query.etapa_tramite_id } : {}) }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
+    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, eliminado_en: null, ...(query.etapa_tramite_id ? { etapa_tramite_id: query.etapa_tramite_id } : {}) }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
     return rows.map((d) => {
       if (d.etapa_tramite && d.etapa_tramite.cliente_id !== d.cliente_id) throw new ConflictException('Documento asociado a una etapa de otro cliente; requiere conciliación');
       return { ...d, estatus: d.estatus ?? 'por_confirmar', modalidad: d.etapa_tramite ? modalidadDeEtapa(d.etapa_tramite.etapas_proceso) : null, general: d.etapa_tramite_id === null };
@@ -122,7 +124,7 @@ export class GestionDocumentalService {
     let archivosReemplazados: string[] = [];
     if (TIPOS_DOCUMENTO_UNICOS.includes(tipo.nombre)) {
       const vigentes = await tx.documentos_clientes.findMany({
-        where: { cliente_id: envio.cliente_id, tipo_documento_id: envio.tipo_documento_id, etapa_tramite_id: null },
+        where: { cliente_id: envio.cliente_id, tipo_documento_id: envio.tipo_documento_id, etapa_tramite_id: null, eliminado_en: null },
         select: { id: true, archivo_path: true, estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } },
       });
       if (vigentes.some((v) => v.estatus === 'si' || v._count.envios_documento > 0 || v._count.serviciosComplementariosDocumentos > 0)) {
@@ -146,6 +148,7 @@ export class GestionDocumentalService {
         observaciones: comentario?.trim() || null,
         subido_por: version.subido_por,
         fecha_carga: version.fecha_carga,
+        numero_referencia: await siguienteFolio(tx, this.reloj.ahora()),
       },
       select: { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, subido_por: true },
     });
@@ -180,11 +183,11 @@ export class GestionDocumentalService {
           const apps = await tx.modalidades_aplicacion.findMany({ where: { cliente_id: clienteId }, take: 2 });
           if (apps.length !== 1 || !apps[0][CAMPOS[m].aplica]) throw new ConflictException('La etapa no corresponde a una modalidad seleccionada inequívoca');
         }
-        if (!await tx.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id } })) throw new BadRequestException('El tipo de documento no existe');
+        await exigirTipoEnCatalogo(tx, dto.tipo_documento_id);
         key = await this.storage.save(file!);
         return tx.documentos_clientes.create({ data: { cliente_id: clienteId, tipo_documento_id: dto.tipo_documento_id, etapa_tramite_id: dto.etapa_tramite_id,
           archivo_path: key, nombre_archivo_original: file!.originalname, mime_type: file!.mimetype, subido_por: user.id,
-          observaciones: dto.observaciones, numero_referencia: dto.numero_referencia,
+          observaciones: dto.observaciones, numero_referencia: await siguienteFolio(tx, this.reloj.ahora()), // el folio lo genera el servidor; el del cliente se ignora
         }, select: documentoSelect });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15000 });
     } catch (error) {
@@ -205,7 +208,7 @@ export class GestionDocumentalService {
   async obtenerDocumento(documentoId: string, user: CurrentUser) {
     // Alcance comprobado antes de recuperar cualquier contenido físico.
     if (!['asesor', 'auxiliar administrativo'].includes(user.roles?.nombre)) throw new ForbiddenException('Rol sin acceso documental');
-    const doc = await this.prisma.documentos_clientes.findUnique({ where: { id: documentoId }, select: { ...documentoSelect, archivo_path: true } });
+    const doc = await this.prisma.documentos_clientes.findUnique({ where: { id: documentoId, eliminado_en: null }, select: { ...documentoSelect, archivo_path: true } });
     if (!doc) throw new NotFoundException('Documento no encontrado');
     await this.assertClienteAutorizado(doc.cliente_id, user);
     if (doc.etapa_tramite && doc.etapa_tramite.cliente_id !== doc.cliente_id) throw new ConflictException('Documento asociado a una etapa de otro cliente');
@@ -216,11 +219,11 @@ export class GestionDocumentalService {
     assertAsesor(user);
     if (!Object.keys(dto).length || Object.keys(dto).some((k) => !['observaciones', 'numero_referencia'].includes(k))) throw new BadRequestException('Metadatos no admitidos');
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid FOR UPDATE OF c, d`;
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid AND d.eliminado_en IS NULL FOR UPDATE OF c, d`;
       if (!rows.length) throw new NotFoundException('Documento no encontrado o fuera de tu alcance');
       const doc = await tx.documentos_clientes.findUnique({ where: { id: documentoId }, select: { estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
       if (doc?.estatus === 'si' || doc?._count.envios_documento || doc?._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado; se requiere una política de modificación');
-      return tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}), ...(dto.numero_referencia !== undefined ? { numero_referencia: dto.numero_referencia } : {}) }, select: documentoSelect });
+      return tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}) }, select: documentoSelect }); // el folio (numero_referencia) es inmutable: se acepta pero se ignora
     });
   }
 
@@ -229,7 +232,7 @@ export class GestionDocumentalService {
     let deleteAttempted = false;
     try {
       await this.prisma.$transaction(async (tx) => {
-        const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid FOR UPDATE OF c, d`;
+        const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid AND d.eliminado_en IS NULL FOR UPDATE OF c, d`;
         if (!rows.length) throw new NotFoundException('Documento no encontrado o fuera de tu alcance');
         const doc = await tx.documentos_clientes.findUnique({ where: { id: documentoId }, select: { estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
         if (!doc) throw new NotFoundException('Documento no encontrado o fuera de tu alcance');

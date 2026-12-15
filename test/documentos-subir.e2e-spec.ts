@@ -22,7 +22,8 @@ const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('i
 const MB10 = 10 * 1024 * 1024;
 const NUL = String.fromCharCode(0);
 const UNICOS = [1, 2, 3, 4, 5, 6];
-const ACUMULABLES = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+// Tipos del catálogo de la matriz documental que se acumulan (los antiguos 7, 10, 11, 12, 14, 16 y 17 ya no se pueden elegir).
+const ACUMULABLES = [8, 9, 13, 15, 18, 19, 20, 21, 22, 23, 24];
 
 describe('Subida de documentos del cliente con PostgreSQL de pruebas', () => {
   let app: INestApplication;
@@ -165,7 +166,7 @@ describe('Subida de documentos del cliente con PostgreSQL de pruebas', () => {
   it('CP-44 sube un PDF: 201, por_confirmar, subido_por, sin archivo_path, archivo guardado con clave <uuid>.pdf y descargable por la ruta de lectura', async () => {
     const c = await cliente(asesorA, 'ok');
     const r = await subir(c, tA, 13, pdf('Recibo de nómina.pdf'), { numero_referencia: 'REF-1', observaciones: 'Primera' }).expect(201);
-    expect(r.body).toMatchObject({ cliente_id: c, tipo_documento_id: 13, nombre_archivo_original: 'Recibo de nómina.pdf', mime_type: 'application/pdf', estatus: 'por_confirmar', numero_referencia: 'REF-1', observaciones: 'Primera', subido_por: asesorA, etapa_tramite_id: null, general: true });
+    expect(r.body).toMatchObject({ cliente_id: c, tipo_documento_id: 13, nombre_archivo_original: 'Recibo de nómina.pdf', mime_type: 'application/pdf', estatus: 'por_confirmar', numero_referencia: expect.stringMatching(/^\d{2}-\d{2}-\d{3,}$/), observaciones: 'Primera', subido_por: asesorA, etapa_tramite_id: null, general: true });
     expect(JSON.stringify(r.body)).not.toContain('archivo_path');
     expect(Object.keys(r.body).sort()).toEqual(['cliente_id', 'estatus', 'fecha_carga', 'general', 'etapa_tramite_id', 'id', 'mime_type', 'nombre_archivo_original', 'numero_referencia', 'observaciones', 'subido_por', 'tipo_documento_id'].sort());
     const fila = await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: r.body.id } });
@@ -285,7 +286,8 @@ describe('Subida de documentos del cliente con PostgreSQL de pruebas', () => {
     const expediente = await request(app.getHttpServer()).get(`/api/gestion/documental/clientes/${c}/documentos`).set('Authorization', `Bearer ${tA}`).expect(200);
     expect(JSON.stringify(expediente.body)).toContain(subido.body.id);
     const editado = await request(app.getHttpServer()).patch(`/api/gestion/documental/documentos/${subido.body.id}`).set('Authorization', `Bearer ${tA}`).send({ observaciones: 'despues', numero_referencia: 'R-9' }).expect(200);
-    expect(editado.body).toMatchObject({ observaciones: 'despues', numero_referencia: 'R-9' });
+    expect(editado.body).toMatchObject({ observaciones: 'despues', numero_referencia: subido.body.numero_referencia }); // el folio es inmutable: el R-9 del cliente se ignora
+    expect(editado.body.numero_referencia).not.toBe('R-9');
     expect((await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: subido.body.id } })).estatus).toBe('por_confirmar'); // editar no cambia el estatus
     await request(app.getHttpServer()).delete(`/api/gestion/documental/documentos/${subido.body.id}`).set('Authorization', `Bearer ${tA}`).expect(204);
     expect(await prisma.documentos_clientes.count({ where: { id: subido.body.id } })).toBe(0);
@@ -314,7 +316,7 @@ describe('Subida de documentos del cliente con PostgreSQL de pruebas', () => {
     const c = await cliente(asesorA, 'val');
     const vacio = { buffer: Buffer.alloc(0), nombre: 'vacio.pdf', mime: 'application/pdf' };
     const casos: Array<[string, () => request.Test, string?]> = [
-      ['tipo inexistente', () => subir(c, tA, 999, pdf()), 'El tipo de documento indicado no existe.'],
+      ['tipo inexistente', () => subir(c, tA, 999, pdf()), 'El tipo de documento no está en el catálogo.'],
       ['tipo 0', () => subir(c, tA, 0, pdf())],
       ['tipo 32768', () => subir(c, tA, 32768, pdf())],
       ['tipo no numérico', () => subir(c, tA, 'abc', pdf())],

@@ -7,6 +7,8 @@ import { aRespuesta, SELECT_PUBLICO } from './documentos-cliente.service';
 import { SubirDocumentoDto } from './dto/subir-documento.dto';
 import { DocumentoClienteRespuesta } from './dto/documento-cliente-respuesta.dto';
 import { limpiarNombre, TIPOS_DOCUMENTO_UNICOS, validarArchivo } from './reglas-archivo';
+import { Reloj } from '../../common/fechas';
+import { exigirTipoEnCatalogo, siguienteFolio } from './folio-documento';
 
 export const SOLO_ASESOR_Y_AUXILIAR = 'Solo el asesor y el auxiliar administrativo pueden subir documentos.';
 export const TIPO_INEXISTENTE = 'El tipo de documento indicado no existe.';
@@ -32,6 +34,7 @@ export class DocumentosSubirService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: DocumentStorageService,
+    private readonly reloj: Reloj = new Reloj(),
   ) {}
 
   async subir(usuario: UsuarioClientes, clienteId: string, dto: SubirDocumentoDto, archivo: ArchivoSubido): Promise<DocumentoClienteRespuesta> {
@@ -39,8 +42,8 @@ export class DocumentosSubirService {
     if (!['asesor', 'auxiliar administrativo'].includes(usuario.roles?.nombre ?? '')) throw new ForbiddenException(SOLO_ASESOR_Y_AUXILIAR);
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     exigirNoPausado(cliente);
-    const tipo = await this.prisma.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id }, select: { id: true, nombre: true } });
-    if (!tipo) throw new BadRequestException(TIPO_INEXISTENTE);
+    // Solo se aceptan los tipos del catálogo de la matriz documental (los antiguos ocultos dan 400).
+    const tipo = await exigirTipoEnCatalogo(this.prisma, dto.tipo_documento_id);
     const validacion = validarArchivo(archivo);
     if ('error' in validacion) throw new BadRequestException(validacion.error);
 
@@ -62,7 +65,7 @@ export class DocumentosSubirService {
           // Solo los generales del tipo (los de una modalidad pertenecen a su etapa). Si el vigente está confirmado o lo referencia
           // un envío o un servicio complementario no se reemplaza ni se borra nada.
           const vigentes = await tx.documentos_clientes.findMany({
-            where: { cliente_id: cliente.id, tipo_documento_id: tipo.id, etapa_tramite_id: null },
+            where: { cliente_id: cliente.id, tipo_documento_id: tipo.id, etapa_tramite_id: null, eliminado_en: null },
             select: { id: true, archivo_path: true, estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } },
           });
           if (vigentes.some((v) => v.estatus === 'si' || v._count.envios_documento > 0 || v._count.serviciosComplementariosDocumentos > 0)) throw new ConflictException(REEMPLAZO_BLOQUEADO);
@@ -77,7 +80,8 @@ export class DocumentosSubirService {
             nombre_archivo_original: limpiarNombre(archivo.originalname, validacion.extension),
             mime_type: archivo.mimetype,
             estatus: 'por_confirmar',
-            numero_referencia: dto.numero_referencia ?? null,
+            // El folio lo genera el servidor (AA-MM-NNN); el numero_referencia que mande el cliente se ignora.
+            numero_referencia: await siguienteFolio(tx, this.reloj.ahora()),
             observaciones: dto.observaciones ?? null,
             subido_por: usuario.id,
           },

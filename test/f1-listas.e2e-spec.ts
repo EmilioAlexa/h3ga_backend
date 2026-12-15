@@ -111,6 +111,15 @@ describe('F1: listas completas con PostgreSQL de pruebas', () => {
     expect(doc.body[0]).toMatchObject({ recibido: true, observaciones: null });
   });
 
+  it('documentos del F1: acepta los 15 tipos (los 9 de siempre y los 6 de la matriz) y sigue rechazando uno fuera del catálogo', async () => {
+    const { c } = await completo('doc15');
+    const ids = await idsCatalogo('tipo_documento_diagnostico');
+    expect(ids).toHaveLength(15);
+    const r = await b.put(ruta(c, 'documentos'), b.tokens.A, { items: ids.map((id, i) => ({ tipo_documento_id: id, recibido: i % 2 === 0 })) }).expect(200);
+    expect(r.body.map((x: { tipo_documento_id: number }) => x.tipo_documento_id).sort((a: number, z: number) => a - z)).toEqual([...ids].sort((a, z) => a - z));
+    await b.put(ruta(c, 'documentos'), b.tokens.A, { items: [{ tipo_documento_id: Math.max(...ids) + 100, recibido: true }] }).expect(400);
+  });
+
   it('CP-122 sin el dueño de la lista: GET responde [] y PUT 409 con el mensaje que dice qué falta', async () => {
     const sinDiag = await b.cliente(b.asesorA, 'sin-diag');
     const soloDiag = await b.cliente(b.asesorA, 'solo-diag');

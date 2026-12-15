@@ -8,7 +8,9 @@ export const CAMPOS = {
   modalidad_40: { aplica: 'aplica_m40', fase: 'fase_m40_id', estatus: 'estatus_m40_id', paso: 6, etapa: 'Estrategia Modalidad 40' },
   modalidad_40_retroactiva: { aplica: 'aplica_m40r', fase: 'fase_m40r_id', estatus: 'estatus_m40r_id', paso: 7, etapa: 'Modalidad 40 retroactiva' },
 } as const;
-export const FASES = ['Prospecto', 'Documentación', 'En análisis', 'Cotización', 'Autorizado'];
+export const FASES = ['Prospecto', 'Documentación', 'En análisis', 'Cotización', 'Autorizado', 'Concluido'];
+export const ESTADOS_ALTERNATIVOS = ['No procede', 'No interesado'];
+export const ESTADOS = [...FASES, ...ESTADOS_ALTERNATIVOS];
 
 export function assertAsesor(user: UsuarioModalidades) {
   if (user.roles?.nombre !== 'asesor') throw new ForbiddenException('Operación exclusiva del asesor');
@@ -29,10 +31,23 @@ export function seleccionActual(row: { aplica_m10: boolean; aplica_m40: boolean;
   return MODALIDADES.filter((m) => row[CAMPOS[m].aplica]);
 }
 export function validarFases(rows: { nombre: string; orden: number }[]) {
-  if (rows.length !== 5 || rows.some((f, i) => f.nombre !== FASES[i] || f.orden !== i + 1)) {
-    throw new ConflictException('El catálogo de fases no coincide con las cinco fases documentadas');
+  if (rows.length !== 6 || rows.some((f, i) => f.nombre !== FASES[i] || f.orden !== i + 1)) {
+    throw new ConflictException('El catálogo de fases no coincide con las seis fases aprobadas');
   }
 }
+
+export function estadoGeneral(estados: string[]): 'CANCELADO' | 'FINALIZADO' | 'EN PROCESO' | 'PENDIENTE' | null {
+  if (!estados.length) return null;
+  if (estados.some((e) => !ESTADOS.includes(e))) return null;
+  if (estados.every((e) => ESTADOS_ALTERNATIVOS.includes(e))) return 'CANCELADO';
+  if (estados.every((e) => e === 'Concluido' || ESTADOS_ALTERNATIVOS.includes(e)) && estados.includes('Concluido')) return 'FINALIZADO';
+  if (estados.every((e) => e === 'En análisis')) return 'PENDIENTE';
+  if (estados.some((e) => FASES.includes(e) && e !== 'Concluido') && estados.some((e) => e === 'Concluido' || ESTADOS_ALTERNATIVOS.includes(e))) return 'EN PROCESO';
+  if (estados.length === 1 && ePendiente(estados[0])) return 'PENDIENTE';
+  return 'EN PROCESO';
+}
+
+function ePendiente(estado: string) { return estado === 'Prospecto'; }
 export function modalidadDeEtapa(etapa: { numero_paso: number; nombre: string }): Modalidad | null {
   return MODALIDADES.find((m) => CAMPOS[m].paso === etapa.numero_paso && CAMPOS[m].etapa === etapa.nombre) ?? null;
 }

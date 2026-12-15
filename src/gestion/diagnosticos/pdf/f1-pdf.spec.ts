@@ -167,6 +167,68 @@ describe('dibujarF1', () => {
     });
   });
 
+  describe('sección 2 con los 15 tipos de documento del F1 (los 9 de siempre y los 6 de la matriz)', () => {
+    const TIPOS_F1 = [
+      'Constancia de semanas cotizadas IMSS', 'Reporte de semanas cotizadas', 'Historial laboral IMSS', 'Estado de cuenta AFORE', 'Comprobantes de pagos Modalidad 10',
+      'Resoluciones, negativas o trámites previos', 'Recibos de nómina / pruebas laborales', 'Semanas ISSSTE o portabilidad', 'Comprobantes de pagos Modalidad 40 / 40 retroactivo',
+      'Acta de nacimiento certificada', 'CURP actualizada', 'Identificación oficial vigente (INE)', 'RFC / constancia de situación fiscal', 'Comprobante de domicilio reciente',
+      'Número de Seguridad Social (NSS) / constancia (uno por cada número que tenga)',
+    ];
+    const con15 = (): DatosF1 => {
+      const d = completos();
+      d.catalogos.documentos = TIPOS_F1.map((nombre, i) => ({ id: i + 1, nombre }));
+      d.documentos = new Map([[1, { recibido: true, observaciones: 'ok' }], [10, { recibido: false, observaciones: 'falta' }], [15, { recibido: true, observaciones: null }]]);
+      return d;
+    };
+    const norm = (t: string) => t.replace(/\s+/g, ' ');
+    const mas = (i: number) => {
+      const d = completos();
+      d.periodos = Array.from({ length: i }, (_v, k) => ({ id: `p${k}`, periodo_reclamado: `${2000 + k}`, nombre_patron: 'Patrón SA', semanas_esperadas: 10, semanas_reconocidas: 5, evidencia_disponible: 'Recibos', accion_sugerida: 'Aclarar', estatus: 'pendiente' })) as unknown as DatosF1['periodos'];
+      d.plan = Array.from({ length: (i * 7) % 40 }, (_v, k) => ({ id: `a${k}`, accion: `Acción ${k}`, fecha_objetivo: '2027-03-15', estatus: 'hecho', observaciones: null })) as unknown as DatosF1['plan'];
+      return d;
+    };
+    const seccion2 = (texto: string) => texto.slice(texto.indexOf('2. Documentos requeridos'), texto.indexOf('3. Determinación del régimen'));
+
+    it('lista los 15 en orden, completos (el NSS largo se parte en líneas sin perder texto) y con su estado', async () => {
+      const texto = norm(seccion2(await textoDePdf(await dibujarF1(con15()))));
+      let desde = 0;
+      for (const nombre of TIPOS_F1) {
+        const clave = norm(nombre).replace(/\s+/g, ' ');
+        const donde = texto.replace(/\s+/g, ' ').indexOf(clave, desde);
+        expect({ nombre, encontrado: donde >= 0 }).toEqual({ nombre, encontrado: true });
+        desde = donde + clave.length;
+      }
+      expect(texto).toContain('falta');
+    });
+
+    it('el diseño no se rompe: con 15 filas en cualquier posición las firmas, el aviso y el comparativo siguen juntos y no hay filas partidas', async () => {
+      for (let i = 0; i <= 44; i += 3) {
+        const base = mas(i);
+        base.catalogos.documentos = con15().catalogos.documentos;
+        const paginas = await textosPorPagina(await dibujarF1(base));
+        const de = (s: string) => paginas.findIndex((p) => norm(p).includes(s));
+        const firmas = de('Firma del cliente');
+        expect(de('Firma del asesor')).toBe(firmas);
+        expect(de('LFPDPPP')).toBe(firmas);
+        expect(norm(paginas[firmas])).not.toMatch(/^\s*Firma/);
+        expect(de('Comparativo de escenarios')).toBe(de('Beneficio acumulado a 15 años'));
+        // El último tipo (el más largo) nunca queda huérfano de su fila: su nombre completo cabe en una misma página.
+        const pagNss = paginas.findIndex((p) => norm(p).replace(/\s+/g, ' ').includes('uno por cada número que tenga'));
+        expect(pagNss).toBeGreaterThanOrEqual(0);
+        expect(norm(paginas[pagNss]).replace(/\s+/g, ' ')).toContain('Número de Seguridad Social (NSS) / constancia');
+      }
+    });
+
+    it('con 15 tipos el PDF crece a lo sumo una página respecto de 9', async () => {
+      const con9 = completos();
+      con9.catalogos.documentos = TIPOS_F1.slice(0, 9).map((nombre, i) => ({ id: i + 1, nombre }));
+      const p9 = (await textosPorPagina(await dibujarF1(con9))).length;
+      const p15 = (await textosPorPagina(await dibujarF1(con15()))).length;
+      expect(p15 - p9).toBeGreaterThanOrEqual(0);
+      expect(p15 - p9).toBeLessThanOrEqual(1);
+    });
+  });
+
   it('con datos vacíos imprime guiones y «Sin registros» en vez de «null» o «undefined»', async () => {
     const d = completos();
     d.periodos = [{ periodo_reclamado: null, nombre_patron: null, semanas_esperadas: null, semanas_reconocidas: null, evidencia_disponible: null, accion_sugerida: null, estatus: 'pendiente' }] as unknown as DatosF1['periodos'];

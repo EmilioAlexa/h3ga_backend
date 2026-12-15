@@ -31,7 +31,7 @@ export class DocumentosSubirController {
     description: 'Nace por_confirmar. Los tipos únicos (acta, CURP, INE, comprobante de domicilio, RFC y constancia de semanas) reemplazan al vigente, salvo que esté confirmado o referenciado (409). Se comprueba la firma real del contenido.',
   })
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', required: ['tipo_documento_id', 'archivo'], properties: { tipo_documento_id: { type: 'integer' }, numero_referencia: { type: 'string' }, observaciones: { type: 'string' }, archivo: { type: 'string', format: 'binary' } } } })
+  @ApiBody({ schema: { type: 'object', required: ['tipo_documento_id', 'archivo'], properties: { tipo_documento_id: { type: 'integer' }, numero_referencia: { type: 'string', description: 'Ignorado: el folio AA-MM-NNN lo genera el servidor.' }, observaciones: { type: 'string' }, archivo: { type: 'string', format: 'binary' } } } })
   @ApiCreatedResponse({ type: DocumentoClienteRespuesta })
   @ApiBadRequestResponse({ description: 'Falta el archivo, está vacío, pesa más de 10 MB, no es PDF, JPG o PNG, su contenido no corresponde al tipo o el tipo de documento no existe.' })
   @ApiConflictResponse({ description: 'El cliente está pausado o el documento vigente del tipo está confirmado o referenciado.' })

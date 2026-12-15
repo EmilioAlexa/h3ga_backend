@@ -32,12 +32,12 @@ const FORMATOS: Record<string, FormatoPermitido> = {
 // Tipos de documento de los que el cliente tiene UNO vigente: subir otro reemplaza al anterior. El resto
 // (recibos de nómina, comprobantes de pago, estados de cuenta, resoluciones...) se acumula.
 export const TIPOS_DOCUMENTO_UNICOS: readonly string[] = [
-  'Acta de Nacimiento',
-  'CURP',
-  'INE',
-  'Comprobante de Domicilio',
-  'RFC',
-  'Constancia de Semanas Cotizadas (IMSS)',
+  'Acta de nacimiento certificada',
+  'CURP actualizada',
+  'Identificación oficial vigente (INE)',
+  'Comprobante de domicilio reciente',
+  'RFC / constancia de situación fiscal',
+  'Constancia de semanas cotizadas IMSS',
 ];
 
 // Mensaje de error si el archivo no es válido; si lo es, null y la extensión que le corresponde.

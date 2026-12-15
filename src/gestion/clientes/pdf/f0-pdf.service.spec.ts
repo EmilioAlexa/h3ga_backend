@@ -28,7 +28,7 @@ function montar(opciones: { acceso?: { id: string; pausado: boolean } | null } =
     usuarios: { nombre: 'Asesor', apellido_paterno: 'Uno' },
     historial_laboral: { semanas_issste: 120, salario_promedio: new Prisma.Decimal('15234.50'), ultimo_patron: 'Patrón', vigencia_derechos: 'si' },
     cliente_objetivos_especificos: [{ objetivo_id: 1 }],
-    documentos_clientes: [{ estatus: null, numero_referencia: null, tipo_documento: { nombre: 'CURP' } }],
+    documentos_clientes: [{ estatus: null, numero_referencia: null, tipo_documento: { nombre: 'CURP actualizada' } }],
     correcciones_cliente: [{ observaciones: 'Obs', tiempo_promedio: '2 meses', tipo_correccion: { nombre: 'Corrección de CURP' } }],
   };
   const prisma = {

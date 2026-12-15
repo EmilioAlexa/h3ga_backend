@@ -5,7 +5,8 @@ import { validate } from 'class-validator';
 import { ROLES_KEY } from '../../roles/decorators/roles.decorator';
 import { RolesGuard } from '../../roles/guards/roles.guard';
 import { DocumentosSubirController } from './documentos-subir.controller';
-import { ArchivoSubido, DocumentosSubirService, LIMPIEZA_NO_CONFIRMADA, REEMPLAZO_BLOQUEADO, TIPO_INEXISTENTE } from './documentos-subir.service';
+import { ArchivoSubido, DocumentosSubirService, LIMPIEZA_NO_CONFIRMADA, REEMPLAZO_BLOQUEADO } from './documentos-subir.service';
+import { TIPO_FUERA_DE_CATALOGO } from './folio-documento';
 import { SubirDocumentoDto } from './dto/subir-documento.dto';
 import { limpiarNombre, TAMANO_MAXIMO, TIPOS_DOCUMENTO_UNICOS, validarArchivo } from './reglas-archivo';
 
@@ -43,7 +44,7 @@ function montar(o: Opciones = {}) {
   };
   const prisma = {
     clientes: { findFirst: jest.fn().mockResolvedValue(o.acceso === undefined ? { id: CLIENTE, pausado: false } : o.acceso) },
-    tipo_documento: { findUnique: jest.fn().mockResolvedValue(o.tipo === undefined ? { id: 13, nombre: 'Recibos de Nómina / Constancias Laborales' } : o.tipo) },
+    tipo_documento: { findFirst: jest.fn().mockResolvedValue(o.tipo === undefined ? { id: 13, nombre: 'Recibos de nómina / talones de pago/hojas liquidación-finiquito' } : o.tipo) },
     $transaction: jest.fn().mockImplementation((fn: (t: unknown) => unknown) => fn(tx)),
   };
   const storage = {
@@ -55,7 +56,7 @@ function montar(o: Opciones = {}) {
       throw new NotFoundException('Archivo no encontrado');
     }),
   };
-  return { prisma, tx, storage, service: new DocumentosSubirService(prisma as never, storage as never) };
+  return { prisma, tx, storage, service: new DocumentosSubirService(prisma as never, storage as never, { ahora: () => new Date('2026-12-14T18:00:00Z') } as never) };
 }
 const vigente = (extra: Partial<NonNullable<Opciones['vigentes']>[number]> = {}) => ({ id: 'viejo', archivo_path: 'viejo.pdf', estatus: 'por_confirmar' as const, _count: { envios_documento: 0, serviciosComplementariosDocumentos: 0 }, ...extra });
 
@@ -78,7 +79,7 @@ describe('reglas de archivo', () => {
     }
   });
   it('los seis tipos únicos son los de Isaac', () => {
-    expect([...TIPOS_DOCUMENTO_UNICOS]).toEqual(['Acta de Nacimiento', 'CURP', 'INE', 'Comprobante de Domicilio', 'RFC', 'Constancia de Semanas Cotizadas (IMSS)']);
+    expect([...TIPOS_DOCUMENTO_UNICOS]).toEqual(['Acta de nacimiento certificada', 'CURP actualizada', 'Identificación oficial vigente (INE)', 'Comprobante de domicilio reciente', 'RFC / constancia de situación fiscal', 'Constancia de semanas cotizadas IMSS']);
   });
   it('limpiarNombre: recupera el UTF-8 que multer entrega como latin1 (sin mojibake) y deja intacto un nombre ya correcto', () => {
     const comoLlega = (texto: string) => Buffer.from(texto, 'utf8').toString('latin1');
@@ -116,7 +117,7 @@ describe('DocumentosSubirService', () => {
     await expect(pausado.service.subir(u, CLIENTE, dto(), archivo())).rejects.toBeInstanceOf(ConflictException);
     expect(pausado.storage.save).not.toHaveBeenCalled();
     const sinTipo = montar({ tipo: null });
-    await expect(sinTipo.service.subir(u, CLIENTE, dto(999), archivo())).rejects.toMatchObject({ message: TIPO_INEXISTENTE });
+    await expect(sinTipo.service.subir(u, CLIENTE, dto(999), archivo())).rejects.toMatchObject({ message: TIPO_FUERA_DE_CATALOGO });
     const invalido = montar();
     await expect(invalido.service.subir(u, CLIENTE, dto(), archivo({ mimetype: 'text/plain' }))).rejects.toBeInstanceOf(BadRequestException);
     await expect(invalido.service.subir(u, CLIENTE, dto(), archivo({ buffer: Buffer.from('no es pdf') }))).rejects.toBeInstanceOf(BadRequestException);
@@ -128,10 +129,10 @@ describe('DocumentosSubirService', () => {
     const { service, tx, storage } = montar();
     const r = await service.subir(u, CLIENTE, dto(13, { numero_referencia: 'R-1', observaciones: 'obs' }), archivo({ originalname: Buffer.from('Recibo ñ.pdf', 'utf8').toString('latin1') }));
     expect(storage.save).toHaveBeenCalledTimes(1);
-    expect(tx.documentos_clientes.create.mock.calls[0][0].data).toEqual({ cliente_id: CLIENTE, tipo_documento_id: 13, archivo_path: '11111111-aaaa-4aaa-8aaa-111111111111.pdf', nombre_archivo_original: 'Recibo ñ.pdf', mime_type: 'application/pdf', estatus: 'por_confirmar', numero_referencia: 'R-1', observaciones: 'obs', subido_por: ID });
+    expect(tx.documentos_clientes.create.mock.calls[0][0].data).toEqual({ cliente_id: CLIENTE, tipo_documento_id: 13, archivo_path: '11111111-aaaa-4aaa-8aaa-111111111111.pdf', nombre_archivo_original: 'Recibo ñ.pdf', mime_type: 'application/pdf', estatus: 'por_confirmar', numero_referencia: '26-12-001', observaciones: 'obs', subido_por: ID }); // el R-1 del cliente se ignora: el folio es del servidor
     expect(r).toMatchObject({ estatus: 'por_confirmar', general: true });
     expect(JSON.stringify(r)).not.toContain('archivo_path');
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1); // el bloqueo advisory por cliente y tipo
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2); // el bloqueo advisory por cliente y tipo y el del folio del año
   });
 
   it('un tipo que se acumula no consulta ni borra al vigente; uno único lo reemplaza y borra su archivo ya confirmada la transacción', async () => {
@@ -139,16 +140,16 @@ describe('DocumentosSubirService', () => {
     await acumula.service.subir(u, CLIENTE, dto(13), archivo());
     expect(acumula.tx.documentos_clientes.findMany).not.toHaveBeenCalled();
     expect(acumula.tx.documentos_clientes.deleteMany).not.toHaveBeenCalled();
-    const unico = montar({ tipo: { id: 2, nombre: 'CURP' }, vigentes: [vigente({ id: 'a', archivo_path: 'a.pdf' }), vigente({ id: 'b', archivo_path: 'b.pdf', estatus: null })] });
+    const unico = montar({ tipo: { id: 2, nombre: 'CURP actualizada' }, vigentes: [vigente({ id: 'a', archivo_path: 'a.pdf' }), vigente({ id: 'b', archivo_path: 'b.pdf', estatus: null })] });
     await unico.service.subir(u, CLIENTE, dto(2), archivo());
-    expect(unico.tx.documentos_clientes.findMany.mock.calls[0][0].where).toEqual({ cliente_id: CLIENTE, tipo_documento_id: 2, etapa_tramite_id: null });
+    expect(unico.tx.documentos_clientes.findMany.mock.calls[0][0].where).toEqual({ cliente_id: CLIENTE, tipo_documento_id: 2, etapa_tramite_id: null, eliminado_en: null });
     expect(unico.tx.documentos_clientes.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['a', 'b'] } } });
     expect(unico.storage.remove.mock.calls.map((c) => c[0]).sort()).toEqual(['a.pdf', 'b.pdf']);
   });
 
   it('un vigente confirmado o referenciado no se reemplaza: 409, no borra nada y limpia el archivo nuevo', async () => {
     for (const bloqueante of [vigente({ estatus: 'si' }), vigente({ _count: { envios_documento: 1, serviciosComplementariosDocumentos: 0 } }), vigente({ _count: { envios_documento: 0, serviciosComplementariosDocumentos: 2 } })]) {
-      const m = montar({ tipo: { id: 3, nombre: 'INE' }, vigentes: [vigente({ id: 'libre' }), bloqueante] });
+      const m = montar({ tipo: { id: 3, nombre: 'Identificación oficial vigente (INE)' }, vigentes: [vigente({ id: 'libre' }), bloqueante] });
       await expect(m.service.subir(u, CLIENTE, dto(3), archivo())).rejects.toMatchObject({ message: REEMPLAZO_BLOQUEADO });
       expect(m.tx.documentos_clientes.deleteMany).not.toHaveBeenCalled();
       expect(m.tx.documentos_clientes.create).not.toHaveBeenCalled();
@@ -169,7 +170,7 @@ describe('DocumentosSubirService', () => {
   });
 
   it('un fallo al borrar el archivo reemplazado no tumba una subida ya confirmada', async () => {
-    const m = montar({ tipo: { id: 2, nombre: 'CURP' }, vigentes: [vigente()] });
+    const m = montar({ tipo: { id: 2, nombre: 'CURP actualizada' }, vigentes: [vigente()] });
     m.storage.remove.mockRejectedValueOnce(new Error('sin permiso'));
     await expect(m.service.subir(u, CLIENTE, dto(2), archivo())).resolves.toMatchObject({ estatus: 'por_confirmar' });
   });
