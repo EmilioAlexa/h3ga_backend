@@ -29,6 +29,9 @@ import { ReportesFinancierosService } from './reportes/reportes.service';
 import { FinancialDashboardController } from './dashboard/financial-dashboard.controller';
 import { FinancialDashboardService } from './dashboard/financial-dashboard.service';
 
+import { NotificacionesController } from './notificaciones/notificaciones.controller';
+import { NotificacionesService } from './notificaciones/notificaciones.service';
+
 @Module({
   imports: [
     AuthModule,
@@ -57,6 +60,7 @@ import { FinancialDashboardService } from './dashboard/financial-dashboard.servi
     PrenominasController,
     ReportesFinancierosController,
     FinancialDashboardController,
+    NotificacionesController,
   ],
   providers: [
     contractStorageProvider,
@@ -72,6 +76,7 @@ import { FinancialDashboardService } from './dashboard/financial-dashboard.servi
     PrenominasService,
     ReportesFinancierosService,
     FinancialDashboardService,
+    NotificacionesService,
     RolesGuard,
   ],
 })
