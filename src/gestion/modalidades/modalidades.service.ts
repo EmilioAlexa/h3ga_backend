@@ -163,13 +163,15 @@ export class ModalidadesService {
     assertAsesor(user);
     const [fases, estados] = await Promise.all([
       db.fase_modalidad.findMany({ orderBy: { orden: 'asc' } }),
-      db.estatus_tramite.findMany({ orderBy: { nombre: 'asc' } }),
+      db.estatus_modalidad.findMany({ orderBy: { id: 'asc' } }),
     ]);
     validarFases(fases);
     const estatus = estados.filter((e) => ESTADOS.includes(e.nombre));
     if (new Set(estatus.map((e) => e.nombre)).size !== estatus.length) throw new ConflictException('El catálogo contiene estatus semánticamente duplicados');
-    if (estatus.length !== ESTADOS.length || ESTADOS.some((nombre) => !estatus.some((e) => e.nombre === nombre))) throw new ConflictException('Faltan los ocho estados aprobados en el catálogo');
-    return { fases, estatus: estatus.map((e) => ({ ...e, etiqueta: e.nombre, terminal: e.nombre === 'Concluido', alternativo: ESTADOS_ALTERNATIVOS.includes(e.nombre) })) };
+    if (estados.length !== ESTADOS.length || estatus.length !== ESTADOS.length || ESTADOS.some((nombre) => !estatus.some((e) => e.nombre === nombre)) ||
+      estatus.some((e) => (e.fase_id === null) !== ESTADOS_ALTERNATIVOS.includes(e.nombre) ||
+        (e.fase_id !== null && fases.find((f) => f.id === e.fase_id)?.nombre !== e.nombre))) throw new ConflictException('Catálogo de estados de Modalidades incompatible');
+    return { fases, estatus: estatus.map((e) => ({ ...e, terminal: e.nombre === 'Concluido', alternativo: ESTADOS_ALTERNATIVOS.includes(e.nombre) })) };
   }
 
   // Todos los escritores del módulo adquieren la misma fila ANTES de leer la aplicación.
@@ -216,6 +218,9 @@ export class ModalidadesService {
           (row[c.estatus] !== null && !catalogos.estatus.some((e) => e.id === row[c.estatus]))) {
         throw new ConflictException('La modalidad contiene fase o estatus fuera del catálogo compatible');
       }
+      const estado = catalogos.estatus.find((e) => e.id === row[c.estatus]);
+      if (!estado || row[c.fase] === null || (estado.fase_id !== null && estado.fase_id !== row[c.fase]))
+        throw new ConflictException('Fase y estado persistidos incompatibles');
     }
     return {
       id: row.id, cliente_id: row.cliente_id, tipo_modalidad: row.tipo_modalidad,
@@ -290,9 +295,9 @@ export class ModalidadesService {
       const estadoSolicitado = cats.estatus.find((e) => e.id === dto.estatus_id);
       const alternativo = estadoSolicitado && ESTADOS_ALTERNATIVOS.includes(estadoSolicitado.nombre);
       if (alternativo && faseSolicitada && faseSolicitada.id !== row[c.fase]) throw new BadRequestException('Un estado alternativo conserva la fase actual');
-      if (faseSolicitada && estadoSolicitado && !alternativo && faseSolicitada.nombre !== estadoSolicitado.nombre) throw new BadRequestException('Fase y estado incompatibles');
-      const faseFinal = alternativo ? row[c.fase] : (faseSolicitada?.id ?? (estadoSolicitado ? cats.fases.find((f) => f.nombre === estadoSolicitado.nombre)?.id : undefined));
-      const estadoFinal = estadoSolicitado?.id ?? (faseSolicitada ? cats.estatus.find((e) => e.nombre === faseSolicitada.nombre)?.id : undefined);
+      if (faseSolicitada && estadoSolicitado && !alternativo && faseSolicitada.id !== estadoSolicitado.fase_id) throw new BadRequestException('Fase y estado incompatibles');
+      const faseFinal = alternativo ? row[c.fase] : (faseSolicitada?.id ?? estadoSolicitado?.fase_id);
+      const estadoFinal = estadoSolicitado?.id ?? (faseSolicitada ? cats.estatus.find((e) => e.fase_id === faseSolicitada.id)?.id : undefined);
       const now = new Date();
       await tx.modalidades_aplicacion.update({ where: { id: row.id }, data: {
         actualizado_el: now, ...(faseFinal !== undefined ? { [c.fase]: faseFinal } : {}), ...(estadoFinal !== undefined ? { [c.estatus]: estadoFinal } : {}),

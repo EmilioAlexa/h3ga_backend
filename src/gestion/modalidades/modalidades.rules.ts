@@ -43,11 +43,8 @@ export function estadoGeneral(estados: string[]): 'CANCELADO' | 'FINALIZADO' | '
   if (estados.every((e) => e === 'Concluido' || ESTADOS_ALTERNATIVOS.includes(e)) && estados.includes('Concluido')) return 'FINALIZADO';
   if (estados.every((e) => e === 'En análisis')) return 'PENDIENTE';
   if (estados.some((e) => FASES.includes(e) && e !== 'Concluido') && estados.some((e) => e === 'Concluido' || ESTADOS_ALTERNATIVOS.includes(e))) return 'EN PROCESO';
-  if (estados.length === 1 && ePendiente(estados[0])) return 'PENDIENTE';
   return 'EN PROCESO';
 }
-
-function ePendiente(estado: string) { return estado === 'Prospecto'; }
 export function modalidadDeEtapa(etapa: { numero_paso: number; nombre: string }): Modalidad | null {
   return MODALIDADES.find((m) => CAMPOS[m].paso === etapa.numero_paso && CAMPOS[m].etapa === etapa.nombre) ?? null;
 }

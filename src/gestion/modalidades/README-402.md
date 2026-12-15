@@ -1,5 +1,7 @@
 # Modalidades 4.0.2: contratos y despliegue pendiente
 
+> Documento histórico de la etapa 4.0.2. El contrato vigente y el despliegue aplicado se describen en [README-4042.md](README-4042.md).
+
 ## Seguimiento
 
 `GET /api/gestion/modalidades/catalogos` consulta `fase_modalidad` y `estatus_tramite` y exige seis fases ordenadas (Prospecto, Documentación, En análisis, Cotización, Autorizado, Concluido) y ocho estados con esos seis nombres más No procede y No interesado. Devuelve identificadores reales, `terminal` para Concluido y `alternativo` para los dos estados de cancelación. No se insertaron catálogos. Hasta que existan los registros, devuelve 409. Los estados compartidos anteriores se conservan; las referencias históricas a ellos requieren conciliación de datos antes de que todas las consultas de seguimiento funcionen con el nuevo contrato.

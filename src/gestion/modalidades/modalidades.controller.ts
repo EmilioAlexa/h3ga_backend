@@ -34,7 +34,7 @@ export class ModalidadesController {
   clientes(@Query() q: QueryModalidadesClientesDto, @CurrentUser() u: UsuarioModalidades) { return this.service.findClientes(q, u); }
 
   @Get('catalogos') @ApiOperation({ summary: 'RF-18/22 — Seis fases y ocho estados de Modalidades; requiere catálogos persistidos' })
-  @ApiOkResponse({ schema: catalogosSchema, description: '{ fases: [{id,nombre,orden}], estatus: catálogo con etiqueta y terminal }' })
+  @ApiOkResponse({ schema: catalogosSchema, description: '{ fases: [{id,nombre,orden}], estatus: [{id,nombre,fase_id,terminal,alternativo}] }' })
   catalogos(@CurrentUser() u: UsuarioModalidades) { return this.service.catalogos(u); }
 
   @Get('agenda') @ApiOperation({ summary: 'RF-25 — Eventos, compromisos y citas IMSS del asesor' })

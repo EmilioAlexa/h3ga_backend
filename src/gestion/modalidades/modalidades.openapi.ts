@@ -8,8 +8,7 @@ const decimal: SchemaObject = { type: 'string', nullable: true, example: '350.25
 const object = (properties: Record<string, SchemaObject>): SchemaObject => ({ type: 'object', properties });
 const array = (items: SchemaObject): SchemaObject => ({ type: 'array', items });
 const fase = object({ id: integer, nombre: text, orden: integer });
-const estatus = object({ id: integer, nombre: text, descripcion: { ...text, nullable: true }, categoria: text,
-  avance_porcentaje_fijo: { ...integer, nullable: true }, avance_editable: { type: 'boolean' }, avance_min: { ...integer, nullable: true }, avance_max: { ...integer, nullable: true }, etiqueta: text, terminal: { type: 'boolean' }, alternativo: { type: 'boolean' } });
+const estatus = object({ id: integer, nombre: text, fase_id: { ...integer, nullable: true }, terminal: { type: 'boolean' }, alternativo: { type: 'boolean' } });
 const cliente = object({ id: uuid, nombre: text, apellido_paterno: text, apellido_materno: { ...text, nullable: true }, fecha_ingreso: date, nss: { ...text, nullable: true }, semanas_imss_reconocidas: { ...integer, nullable: true }, afore: { ...object({ id: integer, nombre: text }), nullable: true }, regimen_principal: { ...object({ id: integer, nombre: text }), nullable: true } });
 const historicos = object({ fecha_cita_imss: date, ultimo_salario_diario_registrado: decimal, motivo_cierre: { ...text, nullable: true }, atribucion_modalidad: { nullable: true, enum: [null] } });
 export const seguimientoSchema = object({ modalidad: { type: 'string', enum: ['modalidad_10', 'modalidad_40', 'modalidad_40_retroactiva'] }, fase: { ...fase, nullable: true }, estatus: { ...estatus, nullable: true }, fecha_cita_imss: date, ultimo_salario_diario_registrado: decimal, motivo_cierre: { ...text, nullable: true }, creado_el: date, actualizado_el: date, creado_por: { ...uuid, nullable: true }, actualizado_por: { ...uuid, nullable: true }, auditoria_historica_sin_autor: { type: 'boolean' } });
