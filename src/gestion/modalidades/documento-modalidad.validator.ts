@@ -19,3 +19,15 @@ export function validarArchivoModalidad(file: Express.Multer.File | undefined): 
     throw new BadRequestException('Formato, MIME o contenido de archivo inválido');
   }
 }
+
+export function validarNombreDocumentoModalidad(nombre: string, mime: string | null): string {
+  const limpio = nombre.trim();
+  const formato = mime ? FORMATOS[mime] : undefined;
+  if (!limpio || limpio.length > 255 || /[\\/\\\\<>:"|?*]/.test(limpio) ||
+      Array.from(limpio).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) ||
+      limpio === '.' || limpio === '..' || limpio.endsWith('.') ||
+      !formato?.extensiones.includes(extname(limpio).toLowerCase())) {
+    throw new BadRequestException('Nombre visible o extensión incompatible con el archivo');
+  }
+  return limpio;
+}
