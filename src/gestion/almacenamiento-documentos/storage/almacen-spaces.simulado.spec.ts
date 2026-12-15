@@ -9,7 +9,7 @@ import { crearAlmacen } from './crear-almacen';
 // ejemplo MinIO o LocalStack en Docker). Solo corre si se define H3GA_S3_SIMULADO_ENDPOINT (p. ej. http://localhost:4566); sin
 // ella se omite. Crea su propio bucket y lo borra.
 //   docker run -d -p 4566:4566 -e SERVICES=s3 localstack/localstack:3.8
-//   H3GA_S3_SIMULADO_ENDPOINT=http://localhost:4566 pnpm test src/gestion/gestion-documental/storage/almacen-spaces.simulado
+//   H3GA_S3_SIMULADO_ENDPOINT=http://localhost:4566 pnpm test src/gestion/almacenamiento-documentos/storage/almacen-spaces.simulado
 const ENDPOINT = process.env.H3GA_S3_SIMULADO_ENDPOINT;
 const describeSimulado = ENDPOINT ? describe : describe.skip;
 jest.setTimeout(60_000);

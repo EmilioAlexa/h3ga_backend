@@ -5,8 +5,9 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { CATALOGO_TIPOS_DOCUMENTO, ETIQUETA_GRUPO } from '../src/gestion/documentos-cliente/catalogo-tipos-documento';
 import { PrismaService } from '../src/database/prisma.service';
-import { DocumentStorageService } from '../src/gestion/gestion-documental/document-storage.service';
+import { DocumentStorageService } from '../src/gestion/almacenamiento-documentos/document-storage.service';
 
 // Lectura de los documentos del cliente y catálogo de tipos de documento (rutas de Isaac) contra PostgreSQL de pruebas real
 // y el almacenamiento local. Portada de CP-48 (descargar el documento de un cliente ajeno 404) y de "listar y obtener
@@ -245,12 +246,17 @@ describe('Documentos del cliente (lectura) con PostgreSQL de pruebas', () => {
     }
   });
 
-  it('catálogo de tipos de documento: asesor, auxiliar y administrador reciben los 17 tipos ordenados por id; financiero 403; sin token 401', async () => {
-    const esperado = await prisma.tipo_documento.findMany({ orderBy: { id: 'asc' } });
-    expect(esperado.length).toBeGreaterThanOrEqual(17);
+  it('catálogo de tipos de documento: asesor, auxiliar y administrador reciben los 47 de la matriz documental por grupo y en el orden del Excel (sin los tipos antiguos ocultos); financiero 403; sin token 401', async () => {
+    const enTabla = await prisma.tipo_documento.findMany({ orderBy: { id: 'asc' } });
+    const idPorNombre = new Map(enTabla.map((f) => [f.nombre, f.id]));
+    const esperado = CATALOGO_TIPOS_DOCUMENTO.map((t, i) => ({ id: idPorNombre.get(t.nombre), nombre: t.nombre, grupo: ETIQUETA_GRUPO[t.grupo], orden: i + 1 }));
+    expect(esperado).toHaveLength(47);
+    expect(esperado.every((e) => e.id !== undefined)).toBe(true);
     for (const t of [tA, tAux, tAdmin]) {
       const r = json(await pedir('/api/catalogos/tipos-documento', t).expect(200)) as Array<{ id: number; nombre: string }>;
-      expect(r).toEqual(esperado.map((f) => ({ id: f.id, nombre: f.nombre })));
+      expect(r).toEqual(esperado);
+      // Los antiguos fuera de la matriz siguen en la tabla pero no salen.
+      for (const oculto of [7, 10, 11, 12, 14, 16, 17]) expect(r.some((x) => x.id === oculto)).toBe(false);
     }
     await pedir('/api/catalogos/tipos-documento', tFin).expect(403);
     await pedir('/api/catalogos/tipos-documento').expect(401);

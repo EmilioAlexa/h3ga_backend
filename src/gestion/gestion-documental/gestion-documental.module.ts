@@ -1,7 +1,8 @@
+import { AvisosModule } from '../avisos/avisos.module';
 import { Module } from '@nestjs/common';
-import { DocumentStorageService } from './document-storage.service';
+import { AlmacenamientoDocumentosModule } from '../almacenamiento-documentos/almacenamiento-documentos.module';
 import { GestionDocumentalController } from './gestion-documental.controller';
 import { GestionDocumentalService } from './gestion-documental.service';
 
-@Module({ controllers: [GestionDocumentalController], providers: [GestionDocumentalService, DocumentStorageService], exports: [GestionDocumentalService, DocumentStorageService] })
+@Module({ imports: [AvisosModule, AlmacenamientoDocumentosModule], controllers: [GestionDocumentalController], providers: [GestionDocumentalService], exports: [GestionDocumentalService] })
 export class GestionDocumentalModule {}

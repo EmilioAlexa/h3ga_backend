@@ -19,7 +19,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 import { pipeline } from 'node:stream/promises';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { LIMITE_DOCUMENTO } from '../gestion-documental/documento-expediente.validator';
 import { CargarFormatoDto } from './dto/cargar-formato.dto';
 
@@ -58,6 +58,27 @@ export class FormatosInstitucionalesController {
   @Roles('administrador', 'asesor', 'auxiliar administrativo')
   findBiblioteca(@Query() query: QueryFormatosDto) {
     return this.formatosService.findBiblioteca(query);
+  }
+
+  @Get('dependencias')
+  @Roles('administrador', 'asesor', 'auxiliar administrativo')
+  @ApiOperation({ summary: 'Consultar dependencias institucionales activas para formatos' })
+  @ApiOkResponse({
+    description: 'Catálogo de dependencias activas ordenado por nombre.',
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'nombre'],
+        properties: {
+          id: { type: 'integer' },
+          nombre: { type: 'string' },
+        },
+      },
+    },
+  })
+  findDependencias() {
+    return this.formatosService.findDependencias();
   }
 
   // Descargar formato por ID

@@ -18,9 +18,9 @@ export class DocumentosRecibidoService {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     exigirNoPausado(cliente);
     // updateMany acota por cliente en la misma sentencia: un documento de otro cliente no se toca.
-    const { count } = await this.prisma.documentos_clientes.updateMany({ where: { id: documentoId, cliente_id: cliente.id }, data: { estatus: 'si' } });
+    const { count } = await this.prisma.documentos_clientes.updateMany({ where: { id: documentoId, cliente_id: cliente.id, eliminado_en: null }, data: { estatus: 'si' } });
     if (count === 0) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
-    const fila = await this.prisma.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: cliente.id }, select: SELECT_PUBLICO });
+    const fila = await this.prisma.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: cliente.id, eliminado_en: null }, select: SELECT_PUBLICO });
     if (!fila) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
     return aRespuesta(fila);
   }

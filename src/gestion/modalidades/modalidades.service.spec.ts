@@ -1,17 +1,20 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ModalidadesService } from './modalidades.service';
-import { CAMPOS, clasificarFecha, FASES, modalidadDeEtapa, MODALIDADES } from './modalidades.rules';
+import { CAMPOS, clasificarFecha, estadoGeneral, FASES, modalidadDeEtapa, MODALIDADES } from './modalidades.rules';
 import { ActualizarModalidadDto } from './dto/modalidades.dto';
 
 const clienteId = '11111111-1111-4111-8111-111111111111';
 const user = { id: '22222222-2222-4222-8222-222222222222', roles: { nombre: 'asesor' } };
 const fases = FASES.map((nombre, i) => ({ id: 101 + i, nombre, orden: i + 1 }));
 const estados = [
-  { id: 202, nombre: 'Por iniciar', categoria: 'pendiente' },
-  { id: 204, nombre: 'En proceso asesor', categoria: 'en_proceso' },
-  { id: 206, nombre: 'Finalizado', categoria: 'completado' },
-  { id: 208, nombre: 'Cancelado', categoria: 'excepcion' },
-  { id: 210, nombre: 'Estado ajeno', categoria: 'excepcion' },
+  { id: 202, nombre: 'Prospecto', fase_id: 101 },
+  { id: 203, nombre: 'En análisis', fase_id: 103 },
+  { id: 204, nombre: 'Documentación', fase_id: 102 },
+  { id: 205, nombre: 'Cotización', fase_id: 104 },
+  { id: 206, nombre: 'Concluido', fase_id: 106 },
+  { id: 207, nombre: 'Autorizado', fase_id: 105 },
+  { id: 208, nombre: 'No procede', fase_id: null },
+  { id: 209, nombre: 'No interesado', fase_id: null },
 ];
 
 function fixture(modes: readonly string[] = []) {
@@ -42,14 +45,14 @@ function fixture(modes: readonly string[] = []) {
     },
     diagnostico_especializado: { findUnique: jest.fn().mockResolvedValue({ id: 'diag' }) },
     fase_modalidad: { findMany: jest.fn().mockResolvedValue(fases) },
-    estatus_tramite: { findMany: jest.fn().mockResolvedValue(estados) },
+    estatus_modalidad: { findMany: jest.fn().mockResolvedValue(estados) },
     etapas_tramite: { findMany: jest.fn().mockResolvedValue([]) },
     eventos_agenda: { findMany: jest.fn().mockResolvedValue([]) },
     avisos: { findMany: jest.fn().mockResolvedValue([]) },
   };
   db.$transaction = jest.fn((fn) => fn(db));
-  const documental = { findDocumentos: jest.fn().mockResolvedValue([]) };
-  return { service: new ModalidadesService(db, documental as any), db, getRow: () => row, historico };
+  const storage = { save: jest.fn(), get: jest.fn(), remove: jest.fn() };
+  return { service: new ModalidadesService(db, storage as any), db, getRow: () => row, historico };
 }
 
 describe('Modalidades — selección e independencia', () => {
@@ -103,7 +106,7 @@ describe('Modalidades — selección e independencia', () => {
     expect(getRow().seguimientos.find((s: any) => s.modalidad === other)).toEqual(before);
     expect(getRow()[CAMPOS[other].fase]).toBe(101);
     expect(getRow()).toMatchObject(historico);
-    expect(Object.keys(db.modalidades_aplicacion.update.mock.calls[0][0].data).sort()).toEqual(['actualizado_el', CAMPOS[m].fase].sort());
+    expect(Object.keys(db.modalidades_aplicacion.update.mock.calls[0][0].data).sort()).toEqual(['actualizado_el', CAMPOS[m].fase, CAMPOS[m].estatus].sort());
   });
 
   it('expone los históricos separadamente y no usa fallback compartido', async () => {
@@ -116,15 +119,44 @@ describe('Modalidades — selección e independencia', () => {
   it('concluye una modalidad conservando la fase y el estado de la otra', async () => {
     const { service, getRow } = fixture(['modalidad_10', 'modalidad_40_retroactiva']);
     await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 206 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 101, estatus_m10_id: 206, estatus_m40r_id: 202 });
+    expect(getRow()).toMatchObject({ fase_m10_id: 106, estatus_m10_id: 206, estatus_m40r_id: 202 });
     const cats = await service.catalogos(user);
-    expect(cats.fases).toHaveLength(5);
-    expect(cats.estatus.find((e) => e.id === 206)).toMatchObject({ etiqueta: 'Concluido', terminal: true });
+    expect(cats.fases).toHaveLength(6);
+    expect(cats.estatus.find((e) => e.id === 206)).toMatchObject({ nombre: 'Concluido', terminal: true });
   });
 
-  it('no reactiva un trámite concluido sin política', async () => {
-    const { service, getRow } = fixture(['modalidad_10']); getRow().estatus_m10_id = 206;
-    await expect(service.actualizar(clienteId, 'modalidad_10', { estatus_id: 202 }, user)).rejects.toBeInstanceOf(ConflictException);
+  it('permite retroceder desde Concluido', async () => {
+    const { service, getRow } = fixture(['modalidad_10']); getRow().estatus_m10_id = 206; getRow().fase_m10_id = 106;
+    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 202 }, user);
+    expect(getRow()).toMatchObject({ fase_m10_id: 101, estatus_m10_id: 202 });
+  });
+  it('sincroniza fase y estado y rechaza una combinación contradictoria', async () => {
+    const { service, getRow, db } = fixture(['modalidad_10']);
+    await service.actualizar(clienteId, 'modalidad_10', { fase_id: 104 }, user);
+    expect(getRow()).toMatchObject({ fase_m10_id: 104, estatus_m10_id: 205 });
+    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 204 }, user);
+    expect(getRow()).toMatchObject({ fase_m10_id: 102, estatus_m10_id: 204 });
+    db.modalidades_aplicacion.update.mockClear();
+    await expect(service.actualizar(clienteId, 'modalidad_10', { fase_id: 103, estatus_id: 205 }, user)).rejects.toBeInstanceOf(BadRequestException);
+    expect(db.modalidades_aplicacion.update).not.toHaveBeenCalled();
+  });
+  it('conserva la fase al cancelar, permite cambiar de alternativa y reactivar', async () => {
+    const { service, getRow } = fixture(['modalidad_10']);
+    await service.actualizar(clienteId, 'modalidad_10', { fase_id: 104 }, user);
+    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 208 }, user);
+    expect(getRow()).toMatchObject({ fase_m10_id: 104, estatus_m10_id: 208 });
+    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 209 }, user);
+    expect(getRow()).toMatchObject({ fase_m10_id: 104, estatus_m10_id: 209 });
+    await service.actualizar(clienteId, 'modalidad_10', { fase_id: 103 }, user);
+    expect(getRow()).toMatchObject({ fase_m10_id: 103, estatus_m10_id: 203 });
+  });
+  it('calcula solo las combinaciones generales aprobadas', () => {
+    expect(estadoGeneral(['No procede', 'No interesado'])).toBe('CANCELADO');
+    expect(estadoGeneral(['Concluido', 'No procede'])).toBe('FINALIZADO');
+    expect(estadoGeneral(['Concluido', 'Documentación'])).toBe('EN PROCESO');
+    expect(estadoGeneral(['En análisis', 'En análisis'])).toBe('PENDIENTE');
+    expect(estadoGeneral(['Documentación', 'Cotización'])).toBe('EN PROCESO');
+    expect(estadoGeneral(['Prospecto'])).toBe('EN PROCESO');
   });
   it.each([{ fase_id: 999 }, { estatus_id: 210 }, {}, { motivo_cierre: 'No procede' }])('rechaza datos no admitidos %j', async (dto) => {
     const { service, db } = fixture(['modalidad_10']);
@@ -135,17 +167,17 @@ describe('Modalidades — selección e independencia', () => {
     const { service } = fixture(['modalidad_10']);
     await expect(service.actualizar(clienteId, 'modalidad_40', { fase_id: 102 }, user)).rejects.toBeInstanceOf(NotFoundException);
   });
-  it('no asume correspondencia de No procede o No interesado', async () => {
+  it('identifica No procede y No interesado', async () => {
     const { service } = fixture();
-    expect((await service.catalogos(user)).estatus.map((e) => e.etiqueta)).not.toEqual(expect.arrayContaining(['No procede', 'No interesado']));
+    expect((await service.catalogos(user)).estatus.filter((e) => e.alternativo).map((e) => e.nombre)).toEqual(expect.arrayContaining(['No procede', 'No interesado']));
   });
   it('detecta duplicados existentes antes de escribir', async () => {
     const { service, db, getRow } = fixture(['modalidad_10']); db.modalidades_aplicacion.findMany.mockResolvedValue([getRow(), getRow()]);
     await expect(service.guardar(clienteId, { modalidades: ['modalidad_10'] }, user)).rejects.toBeInstanceOf(ConflictException);
     expect(db.modalidades_aplicacion.create).not.toHaveBeenCalled();
   });
-  it('rechaza catálogo de seis fases', async () => {
-    const { service, db } = fixture(); db.fase_modalidad.findMany.mockResolvedValue([...fases, { nombre: 'Concluido', orden: 6 }]);
+  it('rechaza catálogo de cinco fases', async () => {
+    const { service, db } = fixture(); db.fase_modalidad.findMany.mockResolvedValue(fases.slice(0, 5));
     await expect(service.catalogos(user)).rejects.toBeInstanceOf(ConflictException);
   });
   it('rechaza crear sin diagnóstico, pero permite consultar su ausencia', async () => {

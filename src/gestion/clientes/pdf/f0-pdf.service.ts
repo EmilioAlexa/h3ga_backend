@@ -31,7 +31,7 @@ export class F0PdfService {
         usuarios: { select: { nombre: true, apellido_paterno: true } },
         historial_laboral: true,
         cliente_objetivos_especificos: { select: { objetivo_id: true } },
-        documentos_clientes: { select: { estatus: true, numero_referencia: true, tipo_documento: { select: { nombre: true } } } },
+        documentos_clientes: { where: { eliminado_en: null }, select: { estatus: true, numero_referencia: true, tipo_documento: { select: { nombre: true } } } },
         correcciones_cliente: {
           select: { observaciones: true, tiempo_promedio: true, tipo_correccion: { select: { nombre: true } } },
           orderBy: [{ tipo_correccion_id: 'asc' }, { id: 'asc' }],

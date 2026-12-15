@@ -5,6 +5,7 @@ import { CreateAsignacionDto } from './dto/create-asignacion.dto';
 import { CreateTareaDto } from './dto/create-tarea.dto';
 import { QueryAsignacionesDto } from './dto/query-asignaciones.dto';
 import { QueryTareasDto } from './dto/query-tareas.dto';
+import { UpdateTareaDto } from './dto/update-tarea.dto';
 import { filtrosIngreso } from '../../clientes/dto/filtros-ingreso.dto';
 import { Prisma } from '../../generated/prisma/client';
 
@@ -93,6 +94,52 @@ export class GestionAuxiliaresService {
     });
   }
 
+  async updateTarea(id: string, dto: UpdateTareaDto, user: CurrentUser) {
+    this.requireAsesor(user);
+    if (!dto || (dto.titulo === undefined && dto.instrucciones === undefined && dto.etapa_tramite_id === undefined)) {
+      throw new BadRequestException('Se requiere al menos un campo para actualizar');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tareas_auxiliar WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Tarea no encontrada o fuera de tu alcance');
+      const tarea = await tx.tareas_auxiliar.findFirst({ where: { id, asignado_por: user.id, clientes: { asesor_id: user.id } }, select: { id: true, cliente_id: true, estatus: true } });
+      if (!tarea) throw new NotFoundException('Tarea no encontrada o fuera de tu alcance');
+      if (!['pendiente', 'en_proceso', 'correcciones'].includes(tarea.estatus)) throw new ConflictException('El estado de la tarea impide editarla');
+      if (dto.etapa_tramite_id) {
+        const etapa = await tx.etapas_tramite.findFirst({ where: { id: dto.etapa_tramite_id, cliente_id: tarea.cliente_id }, select: { id: true } });
+        if (!etapa) throw new BadRequestException('La etapa no pertenece al cliente o no existe');
+      }
+      return tx.tareas_auxiliar.update({
+        where: { id },
+        data: {
+          ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
+          ...(dto.instrucciones !== undefined ? { instrucciones: dto.instrucciones } : {}),
+          ...(dto.etapa_tramite_id !== undefined ? { etapa_tramite_id: dto.etapa_tramite_id } : {}),
+        },
+        select: { id: true, cliente_id: true, auxiliar_id: true, titulo: true, instrucciones: true, etapa_tramite_id: true, estatus: true },
+      });
+    });
+  }
+
+  async deleteTarea(id: string, user: CurrentUser) {
+    this.requireAsesor(user);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tareas_auxiliar WHERE id = ${id}::uuid FOR UPDATE`;
+        if (!locked.length) throw new NotFoundException('Tarea no encontrada o fuera de tu alcance');
+        const tarea = await tx.tareas_auxiliar.findFirst({ where: { id, asignado_por: user.id, clientes: { asesor_id: user.id } }, select: { id: true, estatus: true } });
+        if (!tarea) throw new NotFoundException('Tarea no encontrada o fuera de tu alcance');
+        if (!['pendiente', 'en_proceso', 'correcciones'].includes(tarea.estatus)) throw new ConflictException('El estado de la tarea impide eliminarla');
+        if (await tx.envios_documento.count({ where: { tarea_id: id } }) > 0) throw new ConflictException('La tarea tiene envíos asociados');
+        await tx.tareas_auxiliar.delete({ where: { id } });
+        return { id, eliminada: true as const };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') throw new ConflictException('La tarea tiene relaciones asociadas');
+      throw error;
+    }
+  }
+
   async updateEstadoTarea(id: string, estatus: 'pendiente' | 'en_proceso' | 'en_revision' | 'correcciones' | 'validada' | 'cancelada', user: CurrentUser) {
     const tarea = await this.getTareaAccesible(id, user);
     if (user.roles.nombre === 'auxiliar administrativo' && !['en_proceso', 'en_revision'].includes(estatus)) throw new ForbiddenException('El auxiliar solo puede iniciar o enviar a revisión una tarea propia');
@@ -112,13 +159,13 @@ export class GestionAuxiliaresService {
     return this.prisma.envios_documento.findMany({ where, include: { estatus_envio_documento: true, versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 } }, orderBy: { actualizado_en: 'desc' } });
   }
 
-  async revisarEnvio(id: string, resultado: 'validado' | 'no_validado', comentario: string | undefined, user: CurrentUser) {
+  async revisarEnvio(id: string, resultado: 'validado' | 'no_validado' | 'cancelado', comentario: string | undefined, user: CurrentUser) {
     this.requireAsesor(user);
     if (resultado === 'no_validado' && !comentario?.trim()) throw new BadRequestException('La observación es obligatoria cuando el documento no es validado');
     const where = this.envioDelAsesor(id, user);
     const autorizado = await this.prisma.envios_documento.findFirst({ where, select: { id: true } });
     if (!autorizado) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
-    const statusName = resultado === 'validado' ? 'Validado' : 'No validado';
+    const statusName = resultado === 'validado' ? 'Validado' : resultado === 'no_validado' ? 'No validado' : 'Cancelado';
     const status = await this.prisma.estatus_envio_documento.findUnique({ where: { nombre: statusName } });
     if (!status) throw new ServiceUnavailableException('El catálogo de estatus de envío está incompleto');
     const ahora = new Date();
@@ -131,9 +178,18 @@ export class GestionAuxiliaresService {
         include: {
           versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 },
           documentos_clientes: { select: { id: true, cliente_id: true } },
+          estatus_envio_documento: { select: { nombre: true, es_final: true } },
         },
       });
       if (!envio) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      if (envio.eliminado_en) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      if (envio.estatus_envio_documento?.nombre === 'Cancelado') throw new ConflictException('El envío está cancelado');
+      if (resultado === 'cancelado') {
+        if (envio.documento_cliente_id || envio.cerrado_en || envio.estatus_envio_documento?.es_final) throw new ConflictException('El envío está cerrado y no puede cancelarse');
+        await tx.envios_documento.update({ where: { id: envio.id }, data: { estatus_id: status.id, actualizado_en: ahora, cerrado_en: ahora } });
+        return { respuesta: { id: envio.id, estatus: 'Cancelado', cerrado_en: ahora }, archivosReemplazados: [] as string[] };
+      }
+      if (envio.cerrado_en && !envio.documento_cliente_id) throw new ConflictException('El envío está cerrado');
       const version = envio.versiones_documento[0];
       if (!version) throw new BadRequestException('No existe una versión pendiente de revisión');
 
@@ -170,8 +226,9 @@ export class GestionAuxiliaresService {
         return { respuesta: await tx.envios_documento.findUnique({ where: { id: envio.id } }), archivosReemplazados };
       }
 
-      const envios = await tx.envios_documento.findMany({ where: { tarea_id: envio.tarea_id }, include: { versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 } } });
-      const todosValidados = envios.length > 0 && envios.every((item) => item.versiones_documento[0]?.resultado === 'validado');
+      const envios = await tx.envios_documento.findMany({ where: { tarea_id: envio.tarea_id }, include: { estatus_envio_documento: { select: { nombre: true } }, versiones_documento: { orderBy: { numero_version: 'desc' }, take: 1 } } });
+      const activos = envios.filter((item) => !item.eliminado_en && item.estatus_envio_documento?.nombre !== 'Cancelado');
+      const todosValidados = activos.length > 0 && activos.every((item) => item.versiones_documento[0]?.resultado === 'validado');
       const estadoTarea = resultado === 'no_validado' ? 'correcciones' : todosValidados ? 'validada' : 'en_revision';
       const respuesta = await tx.tareas_auxiliar.update({ where: { id: envio.tarea_id }, data: { estatus: estadoTarea, validado_por: estadoTarea === 'validada' ? user.id : null, validado_en: estadoTarea === 'validada' ? ahora : null, completado_en: estadoTarea === 'validada' ? ahora : null } });
       return { respuesta, archivosReemplazados };
@@ -182,6 +239,38 @@ export class GestionAuxiliaresService {
       await this.documental.limpiarArchivosReemplazados(revision.archivosReemplazados);
     }
     return revision.respuesta;
+  }
+
+  async guardarObservacionesEnvio(id: string, comentario: string, user: CurrentUser) {
+    this.requireAsesor(user);
+    const texto = comentario.trim();
+    if (!texto || texto.length > 4000) throw new BadRequestException('El comentario debe contener entre 1 y 4000 caracteres');
+    return this.prisma.$transaction(async (tx) => {
+      // Comparte el bloqueo de la revisión y de la edición del envío. La inserción de una
+      // versión también espera este bloqueo por su clave foránea a envios_documento.
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM envios_documento WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      const envio = await tx.envios_documento.findFirst({
+        where: this.envioDelAsesor(id, user),
+        select: {
+          id: true, eliminado_en: true, cerrado_en: true, documento_cliente_id: true,
+          estatus_envio_documento: { select: { nombre: true, es_final: true } },
+          versiones_documento: { select: { id: true, resultado: true }, orderBy: { numero_version: 'desc' }, take: 1 },
+        },
+      });
+      if (!envio || envio.eliminado_en) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      if (envio.cerrado_en || envio.documento_cliente_id || envio.estatus_envio_documento.es_final || ['Cancelado', 'Validado'].includes(envio.estatus_envio_documento.nombre)) {
+        throw new ConflictException('El envío está cerrado y no admite observaciones');
+      }
+      const version = envio.versiones_documento[0];
+      if (!version) throw new BadRequestException('El envío no tiene versiones');
+      if (version.resultado !== null) throw new ConflictException('La última versión ya fue revisada');
+      return tx.versiones_documento.update({
+        where: { id: version.id },
+        data: { comentario: texto },
+        select: { id: true, comentario: true },
+      });
+    });
   }
 
   async assertTareaAuxiliar(id: string, auxiliarId: string) { return this.prisma.tareas_auxiliar.findFirst({ where: { id, auxiliar_id: auxiliarId, estatus: { notIn: ['validada', 'cancelada'] } } }); }

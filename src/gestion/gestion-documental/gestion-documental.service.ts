@@ -3,19 +3,22 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { CurrentUser } from '../gestion-auxiliares/gestion-auxiliares.service';
 import { CreateEnvioDto } from './dto/create-envio.dto';
-import { DocumentStorageService } from './document-storage.service';
+import { UpdateEnvioDto } from './dto/update-envio.dto';
+import { DocumentStorageService } from '../almacenamiento-documentos/document-storage.service';
 import { CargarDocumentoDto, MetadatosDocumentoDto, QueryDocumentosDto } from './dto/documento-expediente.dto';
 import { validarDocumento } from './documento-expediente.validator';
 import { assertAsesor, CAMPOS, modalidadDeEtapa, seleccionActual } from '../modalidades/modalidades.rules';
 import { REEMPLAZO_BLOQUEADO } from '../documentos-cliente/documentos-subir.service';
 import { TIPOS_DOCUMENTO_UNICOS } from '../documentos-cliente/reglas-archivo';
+import { Reloj } from '../../common/fechas';
+import { exigirTipoEnCatalogo, siguienteFolio } from '../documentos-cliente/folio-documento';
 
 const documentoSelect = { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, numero_referencia: true, fecha_carga: true, observaciones: true, subido_por: true, etapa_tramite_id: true, tipo_documento: { select: { nombre: true } }, etapa_tramite: { select: { cliente_id: true, etapas_proceso: { select: { numero_paso: true, nombre: true } } } } } satisfies Prisma.documentos_clientesSelect;
 
 @Injectable()
 export class GestionDocumentalService {
   private readonly logger = new Logger(GestionDocumentalService.name);
-  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly storage: DocumentStorageService, private readonly reloj: Reloj = new Reloj()) {}
 
   async findTareas(user: CurrentUser) {
     this.requireAuxiliar(user);
@@ -24,7 +27,7 @@ export class GestionDocumentalService {
 
   async findExpediente(clienteId: string, user: CurrentUser) {
     await this.assertClienteAutorizado(clienteId, user);
-    const cliente = await this.prisma.clientes.findUnique({ where: { id: clienteId }, select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true, asesor_id: true, documentos_clientes: { select: { id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, tipo_documento: { select: { nombre: true } } }, orderBy: { fecha_carga: 'desc' } } } });
+    const cliente = await this.prisma.clientes.findUnique({ where: { id: clienteId }, select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true, asesor_id: true, documentos_clientes: { where: { eliminado_en: null }, select: { id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, tipo_documento: { select: { nombre: true } } }, orderBy: { fecha_carga: 'desc' } } } });
     if (!cliente || user.roles.nombre !== 'asesor') return cliente;
     const etapas = await this.prisma.etapas_tramite.findMany({
       where: { cliente_id: clienteId, clientes: { asesor_id: user.id }, etapas_proceso: { numero_paso: { gte: 8, lte: 14 } }, pension_final_datos_tramite: { isNot: null } },
@@ -95,7 +98,7 @@ export class GestionDocumentalService {
       const etapa = await this.prisma.etapas_tramite.findFirst({ where: { id: query.etapa_tramite_id, cliente_id: clienteId }, select: { id: true } });
       if (!etapa) throw new NotFoundException('Etapa no encontrada en el cliente');
     }
-    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, ...(query.etapa_tramite_id ? { etapa_tramite_id: query.etapa_tramite_id } : {}) }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
+    const rows = await this.prisma.documentos_clientes.findMany({ where: { cliente_id: clienteId, eliminado_en: null, ...(query.etapa_tramite_id ? { etapa_tramite_id: query.etapa_tramite_id } : {}) }, select: documentoSelect, orderBy: [{ fecha_carga: 'desc' }, { id: 'asc' }] });
     return rows.map((d) => {
       if (d.etapa_tramite && d.etapa_tramite.cliente_id !== d.cliente_id) throw new ConflictException('Documento asociado a una etapa de otro cliente; requiere conciliación');
       return { ...d, estatus: d.estatus ?? 'por_confirmar', modalidad: d.etapa_tramite ? modalidadDeEtapa(d.etapa_tramite.etapas_proceso) : null, general: d.etapa_tramite_id === null };
@@ -121,7 +124,7 @@ export class GestionDocumentalService {
     let archivosReemplazados: string[] = [];
     if (TIPOS_DOCUMENTO_UNICOS.includes(tipo.nombre)) {
       const vigentes = await tx.documentos_clientes.findMany({
-        where: { cliente_id: envio.cliente_id, tipo_documento_id: envio.tipo_documento_id, etapa_tramite_id: null },
+        where: { cliente_id: envio.cliente_id, tipo_documento_id: envio.tipo_documento_id, etapa_tramite_id: null, eliminado_en: null },
         select: { id: true, archivo_path: true, estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } },
       });
       if (vigentes.some((v) => v.estatus === 'si' || v._count.envios_documento > 0 || v._count.serviciosComplementariosDocumentos > 0)) {
@@ -145,6 +148,7 @@ export class GestionDocumentalService {
         observaciones: comentario?.trim() || null,
         subido_por: version.subido_por,
         fecha_carga: version.fecha_carga,
+        numero_referencia: await siguienteFolio(tx, this.reloj.ahora()),
       },
       select: { id: true, cliente_id: true, tipo_documento_id: true, nombre_archivo_original: true, mime_type: true, estatus: true, fecha_carga: true, observaciones: true, subido_por: true },
     });
@@ -179,11 +183,11 @@ export class GestionDocumentalService {
           const apps = await tx.modalidades_aplicacion.findMany({ where: { cliente_id: clienteId }, take: 2 });
           if (apps.length !== 1 || !apps[0][CAMPOS[m].aplica]) throw new ConflictException('La etapa no corresponde a una modalidad seleccionada inequívoca');
         }
-        if (!await tx.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id } })) throw new BadRequestException('El tipo de documento no existe');
+        await exigirTipoEnCatalogo(tx, dto.tipo_documento_id);
         key = await this.storage.save(file!);
         return tx.documentos_clientes.create({ data: { cliente_id: clienteId, tipo_documento_id: dto.tipo_documento_id, etapa_tramite_id: dto.etapa_tramite_id,
           archivo_path: key, nombre_archivo_original: file!.originalname, mime_type: file!.mimetype, subido_por: user.id,
-          observaciones: dto.observaciones, numero_referencia: dto.numero_referencia,
+          observaciones: dto.observaciones, numero_referencia: await siguienteFolio(tx, this.reloj.ahora()), // el folio lo genera el servidor; el del cliente se ignora
         }, select: documentoSelect });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15000 });
     } catch (error) {
@@ -204,7 +208,7 @@ export class GestionDocumentalService {
   async obtenerDocumento(documentoId: string, user: CurrentUser) {
     // Alcance comprobado antes de recuperar cualquier contenido físico.
     if (!['asesor', 'auxiliar administrativo'].includes(user.roles?.nombre)) throw new ForbiddenException('Rol sin acceso documental');
-    const doc = await this.prisma.documentos_clientes.findUnique({ where: { id: documentoId }, select: { ...documentoSelect, archivo_path: true } });
+    const doc = await this.prisma.documentos_clientes.findUnique({ where: { id: documentoId, eliminado_en: null }, select: { ...documentoSelect, archivo_path: true } });
     if (!doc) throw new NotFoundException('Documento no encontrado');
     await this.assertClienteAutorizado(doc.cliente_id, user);
     if (doc.etapa_tramite && doc.etapa_tramite.cliente_id !== doc.cliente_id) throw new ConflictException('Documento asociado a una etapa de otro cliente');
@@ -215,11 +219,11 @@ export class GestionDocumentalService {
     assertAsesor(user);
     if (!Object.keys(dto).length || Object.keys(dto).some((k) => !['observaciones', 'numero_referencia'].includes(k))) throw new BadRequestException('Metadatos no admitidos');
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid FOR UPDATE OF c, d`;
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid AND d.eliminado_en IS NULL FOR UPDATE OF c, d`;
       if (!rows.length) throw new NotFoundException('Documento no encontrado o fuera de tu alcance');
       const doc = await tx.documentos_clientes.findUnique({ where: { id: documentoId }, select: { estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
       if (doc?.estatus === 'si' || doc?._count.envios_documento || doc?._count.serviciosComplementariosDocumentos) throw new ConflictException('Documento confirmado o referenciado; se requiere una política de modificación');
-      return tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}), ...(dto.numero_referencia !== undefined ? { numero_referencia: dto.numero_referencia } : {}) }, select: documentoSelect });
+      return tx.documentos_clientes.update({ where: { id: documentoId }, data: { ...(dto.observaciones !== undefined ? { observaciones: dto.observaciones } : {}) }, select: documentoSelect }); // el folio (numero_referencia) es inmutable: se acepta pero se ignora
     });
   }
 
@@ -228,7 +232,7 @@ export class GestionDocumentalService {
     let deleteAttempted = false;
     try {
       await this.prisma.$transaction(async (tx) => {
-        const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid FOR UPDATE OF c, d`;
+        const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d JOIN clientes c ON c.id = d.cliente_id WHERE d.id = ${documentoId}::uuid AND c.asesor_id = ${user.id}::uuid AND d.eliminado_en IS NULL FOR UPDATE OF c, d`;
         if (!rows.length) throw new NotFoundException('Documento no encontrado o fuera de tu alcance');
         const doc = await tx.documentos_clientes.findUnique({ where: { id: documentoId }, select: { estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } } });
         if (!doc) throw new NotFoundException('Documento no encontrado o fuera de tu alcance');
@@ -266,18 +270,76 @@ export class GestionDocumentalService {
     await this.assertAsignacionActiva(clienteId, user.id);
     const tipo = await this.prisma.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id } });
     if (!tipo) throw new BadRequestException('El tipo de documento no existe');
-    return this.prisma.envios_documento.create({ data: { cliente_id: clienteId, tarea_id: tareaId, titulo: dto.titulo, tipo_documento_id: dto.tipo_documento_id, creado_por: user.id } });
+    try {
+      return await this.prisma.envios_documento.create({ data: { cliente_id: clienteId, tarea_id: tareaId, titulo: dto.titulo, tipo_documento_id: dto.tipo_documento_id, creado_por: user.id } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') throw new ConflictException('Una relación del envío ya no está disponible');
+      throw error;
+    }
+  }
+
+  async updateEnvio(envioId: string, dto: UpdateEnvioDto, user: CurrentUser) {
+    this.requireAuxiliar(user);
+    if (dto.titulo === undefined && dto.tipo_documento_id === undefined && dto.tarea_id === undefined) throw new BadRequestException('Se requiere al menos un campo para actualizar');
+
+    return this.prisma.$transaction(async (tx) => {
+      // Revisión/cierre usa el mismo bloqueo para serializar la edición con el cambio de estado final.
+      const bloqueado = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM envios_documento WHERE id = ${envioId}::uuid FOR UPDATE`;
+      if (!bloqueado.length) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+
+      const envio = await tx.envios_documento.findFirst({
+        where: { id: envioId, creado_por: user.id },
+        select: { id: true, cliente_id: true, documento_cliente_id: true, eliminado_en: true, cerrado_en: true, estatus_envio_documento: { select: { es_final: true } } },
+      });
+      if (!envio) throw new NotFoundException('Envío no encontrado o fuera de tu alcance');
+      if (envio.eliminado_en || envio.cerrado_en || envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) {
+        throw new ConflictException('El envío ya está cerrado y no admite cambios de metadatos');
+      }
+
+      const asignacion = await tx.cliente_auxiliares.findFirst({ where: { cliente_id: envio.cliente_id, auxiliar_id: user.id, activo: true }, select: { id: true } });
+      if (!asignacion) throw new ForbiddenException('No tienes una asignación activa para este cliente');
+
+      if (dto.tipo_documento_id !== undefined && !await tx.tipo_documento.findUnique({ where: { id: dto.tipo_documento_id }, select: { id: true } })) {
+        throw new BadRequestException('El tipo de documento no existe');
+      }
+
+      if (dto.tarea_id !== undefined && dto.tarea_id !== null) {
+        const tarea = await tx.tareas_auxiliar.findFirst({
+          where: { id: dto.tarea_id, cliente_id: envio.cliente_id, auxiliar_id: user.id, estatus: { notIn: ['validada', 'cancelada'] } },
+          select: { id: true },
+        });
+        if (!tarea) throw new NotFoundException('Tarea no encontrada o no disponible para este envío');
+      }
+
+      const data = {
+        ...(dto.titulo !== undefined ? { titulo: dto.titulo } : {}),
+        ...(dto.tipo_documento_id !== undefined ? { tipo_documento_id: dto.tipo_documento_id } : {}),
+        ...(dto.tarea_id !== undefined ? { tarea_id: dto.tarea_id } : {}),
+        actualizado_en: new Date(),
+      };
+      return tx.envios_documento.update({
+        where: { id: envioId },
+        data,
+        select: {
+          id: true, cliente_id: true, tarea_id: true, titulo: true, tipo_documento_id: true, actualizado_en: true,
+          tipo_documento: { select: { id: true, nombre: true } },
+        },
+      });
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') throw new ConflictException('Una relación del envío ya no está disponible');
+      throw error;
+    });
   }
 
   async addVersion(envioId: string, file: Express.Multer.File, user: CurrentUser) {
     this.requireAuxiliar(user);
     const envio = await this.prisma.envios_documento.findFirst({
       where: { id: envioId, creado_por: user.id },
-      select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, estatus_envio_documento: { select: { es_final: true } } },
+      select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, eliminado_en: true, estatus_envio_documento: { select: { es_final: true } } },
     });
     if (!envio) throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
     // Una vez validado (documento incorporado) o cerrado, el envío conserva su historial y no admite más versiones.
-    if (envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) throw new ConflictException('El envío ya está cerrado y no admite nuevas versiones');
+    if (envio.eliminado_en || envio.documento_cliente_id || envio.estatus_envio_documento?.es_final) throw new ConflictException('El envío ya está cerrado y no admite nuevas versiones');
     // Los envíos con tarea conservan la validación de pertenencia y disponibilidad de la tarea.
     if (envio.tarea_id) {
       const tarea = await this.prisma.tareas_auxiliar.findFirst({ where: { id: envio.tarea_id, auxiliar_id: user.id, estatus: { notIn: ['validada', 'cancelada'] } }, select: { id: true } });
@@ -288,13 +350,28 @@ export class GestionDocumentalService {
     validarDocumento(file);
     const archivo_path = await this.storage.save(file);
     try {
-      const latest = await this.prisma.versiones_documento.aggregate({ where: { envio_id: envioId }, _max: { numero_version: true } });
-      const version = await this.prisma.versiones_documento.create({ data: { envio_id: envioId, numero_version: (latest._max.numero_version ?? 0) + 1, archivo_path, subido_por: user.id, nombre_archivo_original: file.originalname, mime_type: file.mimetype } });
-      const pendiente = await this.prisma.estatus_envio_documento.findUnique({ where: { nombre: 'Pendiente' } });
-      if (pendiente) await this.prisma.envios_documento.update({ where: { id: envioId }, data: { estatus_id: pendiente.id, actualizado_en: new Date(), cerrado_en: null } });
-      // Solo los envíos vinculados a una tarea modifican su estado.
-      if (envio.tarea_id) await this.prisma.tareas_auxiliar.update({ where: { id: envio.tarea_id }, data: { estatus: 'en_revision' } });
-      return version;
+      return await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM envios_documento WHERE id = ${envioId}::uuid FOR UPDATE`;
+        if (!locked.length) throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
+        const actual = await tx.envios_documento.findFirst({
+          where: { id: envioId, creado_por: user.id },
+          select: { id: true, cliente_id: true, tarea_id: true, documento_cliente_id: true, eliminado_en: true, cerrado_en: true, estatus_envio_documento: { select: { es_final: true } } },
+        });
+        if (!actual) throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
+        if (actual.eliminado_en || actual.cerrado_en || actual.documento_cliente_id || actual.estatus_envio_documento.es_final) throw new ConflictException('El envío ya está cerrado y no admite nuevas versiones');
+        if (actual.tarea_id && !await tx.tareas_auxiliar.findFirst({ where: { id: actual.tarea_id, auxiliar_id: user.id, estatus: { notIn: ['validada', 'cancelada'] } }, select: { id: true } })) {
+          throw new NotFoundException('Envío no encontrado o no disponible para una nueva versión');
+        }
+        if (!await tx.cliente_auxiliares.findFirst({ where: { cliente_id: actual.cliente_id, auxiliar_id: user.id, activo: true }, select: { id: true } })) {
+          throw new ForbiddenException('No tienes una asignación activa para este cliente');
+        }
+        const latest = await tx.versiones_documento.aggregate({ where: { envio_id: envioId }, _max: { numero_version: true } });
+        const version = await tx.versiones_documento.create({ data: { envio_id: envioId, numero_version: (latest._max.numero_version ?? 0) + 1, archivo_path, subido_por: user.id, nombre_archivo_original: file.originalname, mime_type: file.mimetype } });
+        const pendiente = await tx.estatus_envio_documento.findUnique({ where: { nombre: 'Pendiente' } });
+        if (pendiente) await tx.envios_documento.update({ where: { id: envioId }, data: { estatus_id: pendiente.id, actualizado_en: new Date(), cerrado_en: null } });
+        if (actual.tarea_id) await tx.tareas_auxiliar.update({ where: { id: actual.tarea_id }, data: { estatus: 'en_revision' } });
+        return version;
+      });
     } catch (error) { await this.storage.remove(archivo_path); throw error; }
   }
 

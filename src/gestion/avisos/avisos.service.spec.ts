@@ -120,7 +120,7 @@ describe('AvisosService', () => {
       expect(uno.sql(0, '$queryRaw').sql).toContain('NOT c.pausado');
 
       const atender = montar([[fila()], [fila({ atendido: true })]]);
-      await atender.service.atender(usuario('administrador'), AVISO);
+      await atender.service.atender(usuario('asesor'), AVISO);
       expect(atender.sql(0, '$queryRaw').sql).toContain('NOT c.pausado');
       expect(atender.sql(1, '$queryRaw').sql).toContain('NOT c.pausado');
     });
@@ -130,7 +130,7 @@ describe('AvisosService', () => {
       await expect(uno.service.obtenerAviso(usuario('administrador'), AVISO)).rejects.toBeInstanceOf(NotFoundException);
 
       const atender = montar([[]]);
-      await expect(atender.service.atender(usuario('administrador'), AVISO)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(atender.service.atender(usuario('asesor'), AVISO)).rejects.toBeInstanceOf(NotFoundException);
       expect(atender.prisma.avisos.updateMany).not.toHaveBeenCalled();
     });
   });
@@ -207,6 +207,13 @@ describe('AvisosService', () => {
       expect(resultado.atendido).toBe(true);
     });
 
+    it('el administrador ve los avisos pero no los atiende: 403 sin consultar ni actualizar', async () => {
+      const { service, prisma } = montar();
+      await expect(service.atender(usuario('administrador'), AVISO)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.avisos.updateMany).not.toHaveBeenCalled();
+    });
+
     it('si ya estaba atendido no lo vuelve a actualizar (conserva quién y cuándo)', async () => {
       const { service, prisma } = montar([[fila({ atendido: true })], [fila({ atendido: true })]]);
       await service.atender(usuario('asesor'), AVISO);
@@ -230,6 +237,25 @@ describe('AvisosController (roles)', () => {
 
   it.each(['asesor', 'auxiliar administrativo', 'administrador'])('el rol "%s" pasa el guard', (rol) => {
     expect(guard.canActivate(contexto(rol))).toBe(true);
+  });
+
+  describe('atender (PATCH /avisos/:id/atender)', () => {
+    const contextoAtender = (rol: string): ExecutionContext =>
+      ({
+        getHandler: () => AvisosController.prototype.atenderAviso,
+        getClass: () => AvisosController,
+        switchToHttp: () => ({ getRequest: () => ({ user: { id: ID, roles: { nombre: rol } } }) }),
+      }) as unknown as ExecutionContext;
+
+    it('declara solo asesor y auxiliar administrativo', () => {
+      expect(Reflect.getMetadata(ROLES_KEY, AvisosController.prototype.atenderAviso)).toEqual(['asesor', 'auxiliar administrativo']);
+    });
+    it.each(['asesor', 'auxiliar administrativo'])('el rol "%s" pasa el guard', (rol) => {
+      expect(guard.canActivate(contextoAtender(rol))).toBe(true);
+    });
+    it.each(['administrador', 'administrador financiero'])('el rol "%s" recibe 403 en el guard', (rol) => {
+      expect(() => guard.canActivate(contextoAtender(rol))).toThrow(ForbiddenException);
+    });
   });
 
   it('administrador financiero recibe 403 en el guard', () => {

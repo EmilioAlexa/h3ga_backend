@@ -658,7 +658,9 @@ model usuarios {
   detalle_prenomina                                                                 detalle_prenomina[]
   diagnostico_especializado                                                         diagnostico_especializado[]
   documentos_clientes                                                               documentos_clientes[]
-  envios_documento                                                                  envios_documento[]
+  documentos_clientes_eliminados                                                    documentos_clientes[] @relation("documentos_clientes_eliminado_por")
+  envios_documento                                                                  envios_documento[]                   @relation("envios_documento_creado_por")
+  envios_documento_eliminados                                                       envios_documento[]                   @relation("envios_documento_eliminado_por")
   esquemas_dispersion                                                               esquemas_dispersion[]
   etapas_tramite_historial                                                          etapas_tramite_historial[]
   eventos_agenda                                                                    eventos_agenda[]
@@ -925,10 +927,13 @@ model documentos_clientes {
   numero_referencia                  String?
   fecha_carga                        DateTime                               @default(now()) @db.Timestamptz(6)
   subido_por                         String?                                @db.Uuid
+  eliminado_en                       DateTime?                              @db.Timestamptz(6)
+  eliminado_por                      String?                                @db.Uuid
   observaciones                      String?
   clientes                           clientes                               @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_cliente")
   tipo_documento                     tipo_documento                         @relation(fields: [tipo_documento_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_tipo")
   usuarios                           usuarios?                              @relation(fields: [subido_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_usuario")
+  usuario_eliminador                 usuarios?                              @relation("documentos_clientes_eliminado_por", fields: [eliminado_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_eliminado_por")
   envios_documento                   envios_documento[]
   etapa_tramite_id                   String?                                @db.Uuid
   etapa_tramite                      etapas_tramite?                        @relation(fields: [etapa_tramite_id], references: [id])
@@ -970,9 +975,6 @@ model estatus_tramite {
   etapas_tramite                                                                         etapas_tramite[]
   etapas_tramite_historial_etapas_tramite_historial_estatus_anterior_idToestatus_tramite etapas_tramite_historial[]            @relation("etapas_tramite_historial_estatus_anterior_idToestatus_tramite")
   etapas_tramite_historial_etapas_tramite_historial_estatus_nuevo_idToestatus_tramite    etapas_tramite_historial[]            @relation("etapas_tramite_historial_estatus_nuevo_idToestatus_tramite")
-  modalidades_aplicacion_modalidades_aplicacion_estatus_m10_idToestatus_modalidad        modalidades_aplicacion[]              @relation("modalidades_aplicacion_estatus_m10_idToestatus_modalidad")
-  modalidades_aplicacion_modalidades_aplicacion_estatus_m40_idToestatus_modalidad        modalidades_aplicacion[]              @relation("modalidades_aplicacion_estatus_m40_idToestatus_modalidad")
-  modalidades_aplicacion_modalidades_aplicacion_estatus_m40r_idToestatus_modalidad       modalidades_aplicacion[]              @relation("modalidades_aplicacion_estatus_m40r_idToestatus_modalidad")
   servicios_complementarios_tramite                                                      servicios_complementarios_tramite[]
   sc_historial_anterior                                                                  servicios_complementarios_historial[] @relation("sc_estatus_anterior")
   sc_historial_nuevo                                                                     servicios_complementarios_historial[] @relation("sc_estatus_nuevo")
@@ -1150,9 +1152,9 @@ model modalidades_aplicacion {
   motivo_cierre                                                               String?
   clientes                                                                    clientes                  @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_cliente")
   diagnostico_especializado                                                   diagnostico_especializado @relation(fields: [diagnostico_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_diagnostico")
-  estatus_modalidad_modalidades_aplicacion_estatus_m10_idToestatus_modalidad  estatus_tramite?          @relation("modalidades_aplicacion_estatus_m10_idToestatus_modalidad", fields: [estatus_m10_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_estatus_m10")
-  estatus_modalidad_modalidades_aplicacion_estatus_m40_idToestatus_modalidad  estatus_tramite?          @relation("modalidades_aplicacion_estatus_m40_idToestatus_modalidad", fields: [estatus_m40_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_estatus_m40")
-  estatus_modalidad_modalidades_aplicacion_estatus_m40r_idToestatus_modalidad estatus_tramite?          @relation("modalidades_aplicacion_estatus_m40r_idToestatus_modalidad", fields: [estatus_m40r_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_estatus_m40r")
+  estatus_modalidad_modalidades_aplicacion_estatus_m10_idToestatus_modalidad  estatus_modalidad?        @relation("modalidades_aplicacion_estatus_m10_idToestatus_modalidad", fields: [estatus_m10_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_estatus_m10")
+  estatus_modalidad_modalidades_aplicacion_estatus_m40_idToestatus_modalidad  estatus_modalidad?        @relation("modalidades_aplicacion_estatus_m40_idToestatus_modalidad", fields: [estatus_m40_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_estatus_m40")
+  estatus_modalidad_modalidades_aplicacion_estatus_m40r_idToestatus_modalidad estatus_modalidad?        @relation("modalidades_aplicacion_estatus_m40r_idToestatus_modalidad", fields: [estatus_m40r_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_modalidades_aplicacion_estatus_m40r")
   fase_modalidad_modalidades_aplicacion_fase_m10_idTofase_modalidad           fase_modalidad?           @relation("modalidades_aplicacion_fase_m10_idTofase_modalidad", fields: [fase_m10_id], references: [id])
   fase_modalidad_modalidades_aplicacion_fase_m40_idTofase_modalidad           fase_modalidad?           @relation("modalidades_aplicacion_fase_m40_idTofase_modalidad", fields: [fase_m40_id], references: [id])
   fase_modalidad_modalidades_aplicacion_fase_m40r_idTofase_modalidad          fase_modalidad?           @relation("modalidades_aplicacion_fase_m40r_idTofase_modalidad", fields: [fase_m40r_id], references: [id])
@@ -1519,8 +1521,11 @@ model envios_documento {
   creado_en               DateTime                @default(now()) @db.Timestamptz(6)
   actualizado_en          DateTime                @default(now()) @db.Timestamptz(6)
   cerrado_en              DateTime?               @db.Timestamptz(6)
+  eliminado_en             DateTime?               @db.Timestamptz(6)
+  eliminado_por            String?                 @db.Uuid
   clientes                clientes                @relation(fields: [cliente_id], references: [id])
-  usuarios                usuarios                @relation(fields: [creado_por], references: [id])
+  usuarios                usuarios                @relation("envios_documento_creado_por", fields: [creado_por], references: [id])
+  usuario_eliminador       usuarios?               @relation("envios_documento_eliminado_por", fields: [eliminado_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_envios_documento_eliminado_por")
   documentos_clientes     documentos_clientes?    @relation(fields: [documento_cliente_id], references: [id])
   estatus_envio_documento estatus_envio_documento @relation(fields: [estatus_id], references: [id])
   tareas_auxiliar         tareas_auxiliar?        @relation(fields: [tarea_id], references: [id])
@@ -1543,6 +1548,17 @@ model fase_modalidad {
   modalidades_aplicacion_modalidades_aplicacion_fase_m10_idTofase_modalidad  modalidades_aplicacion[] @relation("modalidades_aplicacion_fase_m10_idTofase_modalidad")
   modalidades_aplicacion_modalidades_aplicacion_fase_m40_idTofase_modalidad  modalidades_aplicacion[] @relation("modalidades_aplicacion_fase_m40_idTofase_modalidad")
   modalidades_aplicacion_modalidades_aplicacion_fase_m40r_idTofase_modalidad modalidades_aplicacion[] @relation("modalidades_aplicacion_fase_m40r_idTofase_modalidad")
+  estatus_modalidad estatus_modalidad[]
+}
+
+model estatus_modalidad {
+  id Int @id @default(autoincrement()) @db.SmallInt
+  nombre String @unique
+  fase_id Int? @unique @db.SmallInt
+  fase fase_modalidad? @relation(fields: [fase_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  modalidades_m10 modalidades_aplicacion[] @relation("modalidades_aplicacion_estatus_m10_idToestatus_modalidad")
+  modalidades_m40 modalidades_aplicacion[] @relation("modalidades_aplicacion_estatus_m40_idToestatus_modalidad")
+  modalidades_m40r modalidades_aplicacion[] @relation("modalidades_aplicacion_estatus_m40r_idToestatus_modalidad")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -1848,6 +1864,7 @@ model servicios_complementarios_historial {
   estatus_anterior_id Int?     @db.SmallInt
   estatus_nuevo_id    Int      @db.SmallInt
   motivo_rechazo      String?
+  observaciones       String?
   cambiado_por        String   @db.Uuid
   fecha_cambio        DateTime @default(now()) @db.Timestamptz(6)
 

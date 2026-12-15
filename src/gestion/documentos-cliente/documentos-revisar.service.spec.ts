@@ -109,12 +109,15 @@ describe('DocumentosRevisarService', () => {
     expect(tx.documentos_clientes.update).toHaveBeenCalledWith({ where: { id: DOC }, data: { estatus: 'si', observaciones: 'Verificado' }, select: expect.any(Object) });
   });
 
-  it('guarda el número de referencia y permite limpiarlo con null', async () => {
+  it('el folio es inmutable: numero_referencia se acepta pero nunca se escribe, ni solo ni junto a otros campos', async () => {
     const { service, tx } = montar();
     await service.revisar(usuario('asesor'), CLIENTE, DOC, { numero_referencia: '  REF-9  ' });
-    expect(tx.documentos_clientes.update).toHaveBeenCalledWith({ where: { id: DOC }, data: { numero_referencia: 'REF-9' }, select: expect.any(Object) });
+    expect(tx.documentos_clientes.update).toHaveBeenCalledWith({ where: { id: DOC }, data: {}, select: expect.any(Object) });
     await service.revisar(usuario('asesor'), CLIENTE, DOC, { numero_referencia: null });
-    expect(tx.documentos_clientes.update).toHaveBeenLastCalledWith({ where: { id: DOC }, data: { numero_referencia: null }, select: expect.any(Object) });
+    expect(tx.documentos_clientes.update).toHaveBeenLastCalledWith({ where: { id: DOC }, data: {}, select: expect.any(Object) });
+    await service.revisar(usuario('asesor'), CLIENTE, DOC, { estatus: 'no', observaciones: 'Falta', numero_referencia: 'OTRO' });
+    expect(tx.documentos_clientes.update).toHaveBeenLastCalledWith({ where: { id: DOC }, data: { estatus: 'no', observaciones: 'Falta' }, select: expect.any(Object) });
+    for (const [datos] of tx.documentos_clientes.update.mock.calls.map((c: any[]) => [c[0].data])) expect(datos).not.toHaveProperty('numero_referencia');
   });
 
   it('cliente fuera de alcance o pausado no se modifica', async () => {

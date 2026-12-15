@@ -27,7 +27,7 @@ describe('DocumentosRecibidoService', () => {
   it.each(['asesor', 'auxiliar administrativo'])('%s marca el documento como si, acotado al cliente', async (rol) => {
     const { service, prisma } = montar();
     const r = await service.marcarRecibido(usuario(rol), CLIENTE, DOC);
-    expect(prisma.documentos_clientes.updateMany).toHaveBeenCalledWith({ where: { id: DOC, cliente_id: CLIENTE }, data: { estatus: 'si' } });
+    expect(prisma.documentos_clientes.updateMany).toHaveBeenCalledWith({ where: { id: DOC, cliente_id: CLIENTE, eliminado_en: null }, data: { estatus: 'si' } });
     expect(r.estatus).toBe('si');
     expect(r).not.toHaveProperty('archivo_path');
   });

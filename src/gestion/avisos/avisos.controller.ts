@@ -50,8 +50,11 @@ export class AvisosController {
     return this.service.obtenerAviso(usuario, avisoId);
   }
 
+  // El administrador (supervisor) ve todos los avisos pero no los marca como atendidos: este @Roles reemplaza al de la clase.
   @Patch(':avisoId/atender')
-  @ApiOperation({ summary: 'Marcar un aviso como atendido' })
+  @Roles('asesor', 'auxiliar administrativo')
+  @ApiOperation({ summary: 'Marcar un aviso como atendido', description: 'Solo asesor y auxiliar administrativo. El administrador puede ver los avisos pero recibe 403 al intentar atenderlos.' })
+  @ApiForbiddenResponse({ description: 'El administrador (solo lectura de avisos) y el administrador financiero no pueden atender avisos.' })
   @ApiOkResponse({ type: AvisoRespuesta })
   @ApiNotFoundResponse({ description: 'El aviso no existe, es de un cliente fuera del alcance o de un cliente pausado.' })
   atenderAviso(

@@ -33,7 +33,7 @@ function montar(opciones: { acceso?: { id: string; pausado: boolean } | null; do
       findMany: jest.fn().mockResolvedValue([fila(), fila({ id: 'x', estatus: null, etapa_tramite_id: 'e1' })]),
       findFirst: jest.fn().mockResolvedValue(opciones.documento === undefined ? fila() : opciones.documento),
     },
-    tipo_documento: { findMany: jest.fn().mockResolvedValue([{ id: 1, nombre: 'Acta de Nacimiento' }]) },
+    tipo_documento: { findMany: jest.fn().mockResolvedValue([{ id: 4, nombre: 'Comprobante de domicilio reciente' }, { id: 1, nombre: 'Acta de nacimiento certificada' }, { id: 7, nombre: 'Reporte de semanas cotizadas' }]) },
   };
   const storage = {
     get: jest.fn().mockImplementation(() =>
@@ -90,7 +90,7 @@ describe('DocumentosClienteService', () => {
       const { service, prisma } = montar();
       await service.listar(usuario('asesor'), CLIENTE);
       const args = prisma.documentos_clientes.findMany.mock.calls[0][0];
-      expect(args.where).toEqual({ cliente_id: CLIENTE });
+      expect(args.where).toEqual({ cliente_id: CLIENTE, eliminado_en: null });
       expect(args.orderBy).toEqual([{ fecha_carga: 'asc' }, { id: 'asc' }]);
       expect(args.select).not.toHaveProperty('archivo_path');
     });
@@ -108,7 +108,7 @@ describe('DocumentosClienteService', () => {
     it('busca el documento por id Y por cliente (uno de otro cliente da 404)', async () => {
       const { service, prisma } = montar();
       await service.obtener(usuario('asesor'), CLIENTE, DOC);
-      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE });
+      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE, eliminado_en: null });
       const otro = montar({ documento: null });
       await expect(otro.service.obtener(usuario('asesor'), CLIENTE, DOC)).rejects.toThrow('Documento no encontrado.');
     });
@@ -118,7 +118,7 @@ describe('DocumentosClienteService', () => {
     it('devuelve el contenido con el nombre y el tipo guardados, y lee el archivo por su clave interna', async () => {
       const { service, prisma, storage } = montar({ documento: { archivo_path: 'clave.pdf', nombre_archivo_original: 'Acta.pdf', mime_type: 'application/pdf' } });
       const r = await service.descargar(usuario('asesor'), CLIENTE, DOC);
-      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE });
+      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE, eliminado_en: null });
       expect(storage.get).toHaveBeenCalledWith('clave.pdf');
       expect(r).toMatchObject({ nombre: 'Acta.pdf', tipo: 'application/pdf' });
     });
@@ -143,10 +143,13 @@ describe('DocumentosClienteService', () => {
     });
   });
 
-  it('el catálogo devuelve id y nombre ordenados por id', async () => {
+  it('el catálogo lista solo los tipos de la matriz, por grupo y en el orden del Excel (los antiguos fuera de la matriz no salen)', async () => {
     const { service, prisma } = montar();
-    expect(await service.listarTiposDocumento()).toEqual([{ id: 1, nombre: 'Acta de Nacimiento' }]);
-    expect(prisma.tipo_documento.findMany).toHaveBeenCalledWith({ select: { id: true, nombre: true }, orderBy: { id: 'asc' } });
+    expect(await service.listarTiposDocumento()).toEqual([
+      { id: 1, nombre: 'Acta de nacimiento certificada', grupo: 'Documentos cliente', orden: 1 },
+      { id: 4, nombre: 'Comprobante de domicilio reciente', grupo: 'Documentos cliente', orden: 5 },
+    ]);
+    expect(prisma.tipo_documento.findMany).toHaveBeenCalledWith({ where: { nombre: { in: expect.arrayContaining(['Acta de nacimiento certificada']) } }, select: { id: true, nombre: true } });
   });
 });
 
