@@ -1842,6 +1842,7 @@ model servicios_complementarios_historial {
   estatus_anterior_id Int?     @db.SmallInt
   estatus_nuevo_id    Int      @db.SmallInt
   motivo_rechazo      String?
+  observaciones       String?
   cambiado_por        String   @db.Uuid
   fecha_cambio        DateTime @default(now()) @db.Timestamptz(6)
 

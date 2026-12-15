@@ -26,7 +26,7 @@ describe('ServiciosComplementariosService', () => {
       servicios_complementarios_documentos: { deleteMany: jest.fn(), findFirst: jest.fn(), create: jest.fn() }, servicios_complementarios_avisos: { deleteMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'vinculo' }), findMany: jest.fn().mockResolvedValue([]) },
     };
     db.$transaction = jest.fn((fn) => fn(db));
-    service = new ServiciosComplementariosService(db, {} as any);
+    service = new ServiciosComplementariosService(db, {} as any, {} as any);
   });
   it('bloquea el cliente y rechaza otra solicitud activa', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 'activa' });
@@ -60,8 +60,14 @@ describe('ServiciosComplementariosService', () => {
     expect(db.servicios_complementarios_tramite.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ servicio_id: 1, estatus_id: 2, avance_porcentaje: 10, accion_a_realizar: null, fecha_compromiso: null, observaciones: null, fecha_completada: null, reactivado_en: null, motivo_rechazo: null }) }));
     expect(db.servicios_complementarios_documentos.deleteMany).not.toHaveBeenCalled();
     expect(db.servicios_complementarios_avisos.deleteMany).not.toHaveBeenCalled();
-    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 6, estatus_nuevo_id: 2, cambiado_por: 'asesor' } });
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 6, estatus_nuevo_id: 2, observaciones: null, cambiado_por: 'asesor' } });
     expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }));
+  });
+  it('registra el borrado de observaciones al cambiar servicio sin transición', async () => {
+    const t = { id: 't', cliente_id: 'cliente', servicio_id: 2, estatus_id: 2, observaciones: 'Pendiente' };
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValueOnce(t).mockResolvedValueOnce(t).mockResolvedValueOnce(null);
+    await service.cambiar('t', { servicio_id: 1, confirmar: true }, asesor);
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 2, estatus_nuevo_id: 2, observaciones: null, cambiado_por: 'asesor' } });
   });
   it('rechaza solicitud inexistente o ajena sin modificarla', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue(null);
@@ -106,7 +112,7 @@ describe('ServiciosComplementariosService', () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
     db.documentos_clientes.findFirst.mockResolvedValue(null);
     await expect(service.vincular('t', 'doc-ajeno', asesor)).rejects.toBeInstanceOf(NotFoundException);
-    expect(db.documentos_clientes.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'doc-ajeno', cliente_id: 'cliente' } }));
+    expect(db.documentos_clientes.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'doc-ajeno', cliente_id: 'cliente', eliminado_en: null } }));
     expect(db.servicios_complementarios_documentos.create).not.toHaveBeenCalled();
   });
   it('rechaza baja sin confirmación', async () => {
@@ -167,12 +173,17 @@ describe('ServiciosComplementariosService', () => {
   it('da de baja preservando solicitud y vínculos', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente', estatus_id: 3, avance_porcentaje: 25 });
     await service.baja('t', { confirmar: true }, asesor);
-    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 3, estatus_nuevo_id: 8, cambiado_por: 'asesor' } });
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 3, estatus_nuevo_id: 8, observaciones: null, cambiado_por: 'asesor' } });
     expect(db.servicios_complementarios_tramite.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.not.objectContaining({ avance_porcentaje: expect.anything() }) }));
     expect(db.servicios_complementarios_documentos.deleteMany).not.toHaveBeenCalled();
     expect(db.servicios_complementarios_avisos.deleteMany).not.toHaveBeenCalled();
     expect(db.servicios_complementarios_tramite.delete).not.toHaveBeenCalled();
     expect(db.documentos_clientes.findFirst).not.toHaveBeenCalled();
+  });
+  it('conserva las observaciones vigentes en el evento de baja', async () => {
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente', estatus_id: 3, observaciones: 'Última nota' });
+    await service.baja('t', { confirmar: true }, asesor);
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 3, estatus_nuevo_id: 8, observaciones: 'Última nota', cambiado_por: 'asesor' } });
   });
   it('rechaza un vínculo duplicado', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
@@ -185,7 +196,7 @@ describe('ServiciosComplementariosService', () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
     db.servicios_complementarios_documentos.findFirst.mockResolvedValue(null);
     await expect(service.descargar('t', 'doc', asesor)).rejects.toBeInstanceOf(NotFoundException);
-    expect(db.servicios_complementarios_documentos.findFirst).toHaveBeenCalledWith({ where: { servicio_tramite_id: 't', documento_id: 'doc', documento: { cliente_id: 'cliente' } } });
+    expect(db.servicios_complementarios_documentos.findFirst).toHaveBeenCalledWith({ where: { servicio_tramite_id: 't', documento_id: 'doc', documento: { cliente_id: 'cliente', eliminado_en: null } } });
   });
   it('rechaza servicio ajeno al catálogo complementario', async () => {
     db.servicios.findUnique.mockResolvedValue({ id: 1, activo: true, nombre: 'Otro producto financiero', codigo_folio: 'M10' });
@@ -227,6 +238,39 @@ describe('ServiciosComplementariosService', () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValueOnce(t).mockResolvedValueOnce(t).mockResolvedValueOnce(null);
     await service.seguimiento('t', { estatus_id }, asesor);
     expect(db.servicios_complementarios_tramite.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estatus_id, avance_porcentaje: porcentaje }) }));
+  });
+  it('guarda una sola copia de observaciones al cambiar estado y texto juntos', async () => {
+    const t = { id: 't', cliente_id: 'cliente', estatus_id: 2, avance_porcentaje: 10, observaciones: 'Anterior' };
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValueOnce(t).mockResolvedValueOnce(t).mockResolvedValueOnce(null);
+    await service.seguimiento('t', { estatus_id: 3, observaciones: 'Actual' }, asesor);
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledTimes(1);
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 2, estatus_nuevo_id: 3, observaciones: 'Actual', cambiado_por: 'asesor' } });
+  });
+  it('conserva el texto vigente al cambiar solo el estado', async () => {
+    const t = { id: 't', cliente_id: 'cliente', estatus_id: 2, avance_porcentaje: 10, observaciones: 'Texto vigente' };
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValueOnce(t).mockResolvedValueOnce(t).mockResolvedValueOnce(null);
+    await service.seguimiento('t', { estatus_id: 3 }, asesor);
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 2, estatus_nuevo_id: 3, observaciones: 'Texto vigente', cambiado_por: 'asesor' } });
+  });
+  it('registra cambios de observaciones sin transición y no duplica envíos idénticos', async () => {
+    const t = { id: 't', cliente_id: 'cliente', estatus_id: 2, avance_porcentaje: 10, observaciones: 'Anterior' };
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValue(t);
+    await service.seguimiento('t', { observaciones: 'Actual' }, asesor);
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 2, estatus_nuevo_id: 2, observaciones: 'Actual', cambiado_por: 'asesor' } });
+    db.servicios_complementarios_historial.create.mockClear();
+    t.observaciones = 'Actual';
+    await service.seguimiento('t', { observaciones: 'Actual' }, asesor);
+    expect(db.servicios_complementarios_historial.create).not.toHaveBeenCalled();
+    await service.seguimiento('t', { accion_a_realizar: 'Revisar expediente' }, asesor);
+    expect(db.servicios_complementarios_historial.create).not.toHaveBeenCalled();
+    await service.seguimiento('t', { observaciones: null }, asesor);
+    expect(db.servicios_complementarios_historial.create).toHaveBeenCalledWith({ data: { servicio_tramite_id: 't', estatus_anterior_id: 2, estatus_nuevo_id: 2, observaciones: null, cambiado_por: 'asesor' } });
+  });
+  it('devuelve el historial de la solicitud con observaciones, sin consultar una solicitud ajena', async () => {
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValueOnce({ id: 't', historial: [{ id: 'h', observaciones: 'Actual' }] }).mockResolvedValueOnce(null);
+    expect((await service.detalle('t', asesor)).historial[0].observaciones).toBe('Actual');
+    expect(db.servicios_complementarios_tramite.findFirst).toHaveBeenCalledWith(expect.objectContaining({ include: expect.objectContaining({ historial: expect.objectContaining({ select: expect.objectContaining({ observaciones: true }) }) }) }));
+    await expect(service.detalle('ajena', asesor)).rejects.toBeInstanceOf(NotFoundException);
   });
   it('rechaza cambiar el seguimiento de una solicitud dada de baja', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente', estatus_id: 8 });
