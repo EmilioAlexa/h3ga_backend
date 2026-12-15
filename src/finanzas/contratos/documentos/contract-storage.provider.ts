@@ -40,6 +40,14 @@ export class ContractStorageRouter extends StorageService {
     const parsed = this.parse(key);
     return this.provider(parsed.kind).get(parsed.key);
   }
+  async deletionScope(key: string) {
+    const parsed = this.parse(key);
+    return this.provider(parsed.kind).deletionScope(parsed.key);
+  }
+  async purge(key: string) {
+    const parsed = this.parse(key);
+    await this.provider(parsed.kind).purge(parsed.key);
+  }
   async delete(key: string) {
     const parsed = this.parse(key);
     return this.provider(parsed.kind).delete(parsed.key);

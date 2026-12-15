@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
@@ -15,6 +16,8 @@ import { CreatePagoDto } from './dto/create-pago.dto';
 import { CorrectPagoDto } from './dto/correct-pago.dto';
 import { QueryPagosDto } from './dto/query-pagos.dto';
 import { ComisionesService } from '../comisiones/comisiones.service';
+import { StorageService } from '../evidencias/storage/storage.service';
+import { fileDeletions, physicalDeletionReady } from '../shared/physical-file-deletion';
 
 type UsuarioAutenticado = {
   id: string;
@@ -140,6 +143,7 @@ export class PagosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly comisionesService: ComisionesService,
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   async findAll(query: QueryPagosDto, usuario: UsuarioAutenticado) {
@@ -207,6 +211,10 @@ export class PagosService {
       select: pagoSelect,
     });
     if (!pago) throw new NotFoundException('Pago no encontrado');
+    if (pago.estados_pago?.nombre === ESTADO_RECHAZADO ||
+        pago.estados_pago?.nombre === ESTADO_PENDIENTE_REVISION) {
+      return { ...pago, reenvio_coordinado: await physicalDeletionReady(this.prisma) };
+    }
     return pago;
   }
 
@@ -221,10 +229,25 @@ export class PagosService {
 
   async findCorrections(id: string, usuario: UsuarioAutenticado) {
     await this.findOne(id, usuario);
-    return this.prisma.correcciones_pago.findMany({
+    const rows = await this.prisma.correcciones_pago.findMany({
       where: { pago_id: id },
+      include: { usuarios: { select: { nombre: true, apellido_paterno: true, apellido_materno: true } } },
       orderBy: [{ fecha_correccion: 'asc' }, { id: 'asc' }],
     });
+    const ids = [...new Set(rows.flatMap(row => [row.forma_pago_id_anterior, row.forma_pago_id_nueva])
+      .filter((id): id is number => id !== null))];
+    const methods = ids.length ? await this.prisma.formas_pago.findMany({
+      where: { id: { in: ids } }, select: { id: true, nombre: true },
+    }) : [];
+    const names = new Map(methods.map(row => [row.id, row.nombre]));
+    return rows.map(({ usuarios, ...row }) => ({
+      ...row,
+      actor_nombre: usuarios
+        ? [usuarios.nombre, usuarios.apellido_paterno, usuarios.apellido_materno].filter(Boolean).join(' ')
+        : null,
+      forma_pago_anterior: names.get(row.forma_pago_id_anterior ?? -1) ?? null,
+      forma_pago_nueva: names.get(row.forma_pago_id_nueva) ?? null,
+    }));
   }
 
   async correct(id: string, dto: CorrectPagoDto, usuario: UsuarioAutenticado) {
@@ -281,23 +304,31 @@ export class PagosService {
         const group = this.getFormaNormalizada(method.nombre);
         const nextObservations = dto.observaciones === undefined
           ? pago.observaciones : dto.observaciones?.trim() || null;
-        const nextReceipt = group === 'efectivo'
-          ? (dto.folio_recibo === undefined ? pago.folio_recibo : dto.folio_recibo?.trim() || null)
-          : null;
+        const nextReceipt = group === 'efectivo' && dto.folio_recibo !== undefined
+          ? dto.folio_recibo?.trim() || null
+          : pago.folio_recibo;
         const nextReceiver = group === 'efectivo'
           ? (dto.recibido_por === undefined ? pago.recibido_por : dto.recibido_por)
           : null;
         const nextPlace = group === 'efectivo'
           ? (dto.lugar_recepcion === undefined ? pago.lugar_recepcion : dto.lugar_recepcion?.trim() || null)
           : null;
-        if (group === 'efectivo' && (!nextReceipt || !nextReceiver)) {
-          throw new BadRequestException('Efectivo requiere folio_recibo y recibido_por');
+        if (group === 'efectivo' && !nextReceiver) {
+          throw new BadRequestException('Efectivo requiere recibido_por');
         }
         if (nextReceiver) {
           const receiver = await tx.usuarios.findUnique({
             where: { id: nextReceiver }, select: { id: true, activo: true },
           });
           if (!receiver?.activo) throw new BadRequestException('El usuario receptor no existe o está inactivo');
+        }
+        const deletions = await fileDeletions(tx, 'evidencia', id);
+        let compatibleEvidence: string[] = [];
+        if (deletions !== null) {
+          if ([...deletions.values()].some(row => !row.eliminado_en)) {
+            throw new ConflictException('Completa la eliminación pendiente antes de reenviar el pago');
+          }
+          compatibleEvidence = await this.compatibleStoredEvidence(tx, id, method.nombre, [...deletions.keys()]);
         }
         const review = await tx.estados_pago.findUnique({
           where: { nombre: ESTADO_PENDIENTE_REVISION }, select: { id: true },
@@ -336,7 +367,7 @@ export class PagosService {
           }, select: { id: true },
         });
         await tx.evidencias_pago.updateMany({
-          where: { pago_id: id, vigente: true },
+          where: { pago_id: id, vigente: true, ...(deletions !== null ? { id: { notIn: compatibleEvidence } } : {}) },
           data: { vigente: false, correccion_sustitucion_id: correction.id },
         });
         return tx.pagos.findUnique({ where: { id }, select: pagoSelect });
@@ -421,11 +452,6 @@ export class PagosService {
 
         const grupoForma = this.getFormaNormalizada(forma.nombre);
         if (grupoForma === 'efectivo') {
-          if (!dto.folio_recibo?.trim()) {
-            throw new BadRequestException(
-              'folio_recibo es obligatorio para pagos en efectivo',
-            );
-          }
           if (!dto.recibido_por) {
             throw new BadRequestException(
               'recibido_por es obligatorio para pagos en efectivo',
@@ -651,11 +677,7 @@ export class PagosService {
     );
   }
 
-  private async ensureEvidenceForMethod(
-    tx: Prisma.TransactionClient,
-    pagoId: string,
-    formaNombre: string,
-  ): Promise<void> {
+  private async evidenceTypeForMethod(tx: Prisma.TransactionClient, formaNombre: string) {
     const grupo = this.getFormaNormalizada(formaNombre);
     const tipoNombre =
       grupo === 'efectivo'
@@ -672,12 +694,38 @@ export class PagosService {
         `No está configurado el tipo de evidencia requerido: ${tipoNombre}`,
       );
     }
+    return { id: tipo.id, nombre: tipoNombre };
+  }
+
+  private async compatibleStoredEvidence(
+    tx: Prisma.TransactionClient, pagoId: string, formaNombre: string, deletedIds: string[],
+  ): Promise<string[]> {
+    const tipo = await this.evidenceTypeForMethod(tx, formaNombre);
+    const evidence = await tx.evidencias_pago.findMany({
+      where: { pago_id: pagoId, tipo_evidencia_id: tipo.id, vigente: true, id: { notIn: deletedIds } },
+      select: { id: true, archivo_path: true },
+    });
+    const storage = this.storage;
+    const available = storage ? await Promise.all(
+      evidence.map(async item => await storage.exists(item.archivo_path) ? item.id : null),
+    ) : [];
+    const ids = available.filter((id): id is string => id !== null);
+    if (!ids.length) {
+      throw new BadRequestException(`Adjunta una evidencia vigente y disponible de tipo "${tipo.nombre}" para reenviar el pago`);
+    }
+    return ids;
+  }
+
+  private async ensureEvidenceForMethod(
+    tx: Prisma.TransactionClient, pagoId: string, formaNombre: string,
+  ): Promise<void> {
+    const tipo = await this.evidenceTypeForMethod(tx, formaNombre);
     const evidencias = await tx.evidencias_pago.count({
       where: { pago_id: pagoId, tipo_evidencia_id: tipo.id, vigente: true },
     });
     if (evidencias === 0) {
       throw new BadRequestException(
-        `El pago requiere una evidencia de tipo "${tipoNombre}" antes de aprobar la revisión`,
+        `El pago requiere una evidencia de tipo "${tipo.nombre}" antes de aprobar la revisión`,
       );
     }
   }

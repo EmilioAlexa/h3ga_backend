@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { contractRequestReady } from '../shared/document-lifecycle';
 import { contractStateFinancialPolicy } from './contract-state-policy';
 import { ContractHistory } from './contract-history';
 import { ContractApdModalities } from './contract-apd-modalities';
@@ -14,6 +16,7 @@ import { calcularResumenContratos, terminoContractual, terminoEnVentana, ventana
 import { ContractSchemaService } from './contract-schema.service';
 import {
   BadRequestException,
+  ServiceUnavailableException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -269,10 +272,39 @@ export class ContratosService {
     }
     const asesorId = esAsesor ? usuario.id : dto.asesor_id!;
     await new ContractualConditionsStore(this.prisma).requireReady();
+    const { solicitud_id: requestId, ...input } = dto;
+    const fingerprint = requestId
+      ? createHash('sha256').update(JSON.stringify(Object.fromEntries(
+          Object.entries(input).sort(([left], [right]) => left.localeCompare(right)),
+        ))).digest('hex')
+      : null;
 
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          if (requestId) {
+            if (!await contractRequestReady(tx)) {
+              throw new ServiceUnavailableException('La recuperación de altas requiere instalar la migración de solicitudes');
+            }
+            await tx.$executeRaw(Prisma.sql`INSERT INTO solicitudes_alta_contrato (actor_id, solicitud_id, huella)
+              VALUES (${usuario.id}::uuid, ${requestId}::uuid, ${fingerprint})
+              ON CONFLICT (actor_id, solicitud_id) DO NOTHING`);
+            const [request] = await tx.$queryRaw<Array<{ huella: string; contrato_id: string | null }>>(
+              Prisma.sql`SELECT huella, contrato_id FROM solicitudes_alta_contrato
+                WHERE actor_id = ${usuario.id}::uuid AND solicitud_id = ${requestId}::uuid FOR UPDATE`,
+            );
+            if (request.huella !== fingerprint) {
+              throw new ConflictException('Esta solicitud ya está asociada a otros datos de contrato');
+            }
+            if (request.contrato_id) {
+              const contract = await tx.contratos.findFirst({
+                where: { id: request.contrato_id, ...(esAsesor ? { asesor_id: usuario.id } : {}) },
+                select: contratoSelect,
+              });
+              if (!contract) throw new NotFoundException('Contrato no encontrado');
+              return contract;
+            }
+          }
           // La pausa y el alta bloquean la misma fila hasta terminar su transacción.
           const clientes = await tx.$queryRaw<
             Array<{ id: string; pausado: boolean; asesor_id: string | null }>
@@ -409,6 +441,10 @@ export class ContratosService {
             select: contratoSelect,
           });
           await new ContractualConditionsStore(this.prisma).persist(tx, created.id, agreed);
+          if (requestId) {
+            await tx.$executeRaw(Prisma.sql`UPDATE solicitudes_alta_contrato SET contrato_id = ${created.id}::uuid
+              WHERE actor_id = ${usuario.id}::uuid AND solicitud_id = ${requestId}::uuid`);
+          }
           return { ...created, ...agreed };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 10_000, timeout: 20_000 },

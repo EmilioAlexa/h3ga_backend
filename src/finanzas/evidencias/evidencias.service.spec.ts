@@ -66,7 +66,9 @@ describe('EvidenciasService', () => {
       evidencias_pago: {
         create: jest.fn().mockResolvedValue(metadata),
         findMany: jest.fn().mockResolvedValue([metadata]),
-        findFirst: jest.fn().mockResolvedValue({ ...metadata, archivo_path: 'key.pdf' }),
+        findFirst: jest.fn(({ where }) => Promise.resolve(
+          where.archivo_path ? null : { ...metadata, archivo_path: 'key.pdf' },
+        )),
       },
     };
     storage = {
@@ -166,6 +168,18 @@ describe('EvidenciasService', () => {
     })).rejects.toThrow(ConflictException);
     expect(prisma.evidencias_pago.create).not.toHaveBeenCalled();
     expect(storage.delete).toHaveBeenCalledWith('key.pdf');
+  });
+
+  it('preserves the staged object when the commit completed without a response', async () => {
+    prisma.$transaction.mockRejectedValueOnce(new Error('connection lost after commit'));
+    prisma.evidencias_pago.findFirst.mockResolvedValueOnce(metadata);
+    await expect(service.upload(ids.payment, pdf, {
+      id: ids.advisor, activo: true, roles: { nombre: 'asesor' },
+    })).resolves.toEqual(metadata);
+    expect(prisma.evidencias_pago.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { pago_id: ids.payment, archivo_path: 'key.pdf' },
+    }));
+    expect(storage.delete).not.toHaveBeenCalled();
   });
 
   it('deletes the just-uploaded object when database metadata creation fails', async () => {

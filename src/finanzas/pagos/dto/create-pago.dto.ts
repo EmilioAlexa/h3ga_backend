@@ -77,7 +77,7 @@ export class CreatePagoDto {
   referencia_pago?: string | null;
 
   @ApiPropertyOptional({
-    description: 'Folio del recibo; obligatorio para efectivo.',
+    description: 'Folio de recibo opcional para efectivo, compatible con registros históricos.',
     maxLength: 100,
     nullable: true,
   })

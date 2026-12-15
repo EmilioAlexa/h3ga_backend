@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { IMSS_MODALITIES } from '../comisiones/comisiones.service';
 import { ChangeEstadoCorteDto } from './dto/change-estado-corte.dto';
 import { CreateCorteFinancieroDto } from './dto/create-corte-financiero.dto';
 import { QueryCortesFinancierosDto } from './dto/query-cortes-financieros.dto';
@@ -84,7 +85,7 @@ const paymentSelect = {
           apellido_materno: true,
         },
       },
-      servicios: { select: { id: true, nombre: true } },
+      servicios: { select: { id: true, nombre: true, codigo_folio: true } },
     },
   },
   comisiones: {
@@ -272,6 +273,9 @@ export class CortesFinancierosService {
           pago: payment,
           motivo: `Estado de pago no elegible: ${payment.estados_pago?.nombre ?? 'sin estado'}.`,
         });
+      } else if (IMSS_MODALITIES.includes(payment.contratos?.servicios?.codigo_folio ?? '') &&
+          payment.comisiones.length === 0) {
+        excluded.push({ pago: payment, motivo: 'El pago está Validado y su distribución está pendiente de configurar.' });
       } else {
         included.push(payment);
       }
@@ -336,6 +340,11 @@ export class CortesFinancierosService {
           where: {
             fecha_pago: { gte: period.start, lt: period.endExclusive },
             estados_pago: { is: { nombre: ESTADO_PAGO_VALIDADO } },
+            OR: [
+              { contratos: { servicios: { codigo_folio: null } } },
+              { contratos: { servicios: { codigo_folio: { notIn: IMSS_MODALITIES } } } },
+              { comisiones: { some: {} } },
+            ],
           },
           select: { id: true, monto: true },
           orderBy: { id: 'asc' },

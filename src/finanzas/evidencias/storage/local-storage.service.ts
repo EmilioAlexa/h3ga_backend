@@ -85,6 +85,19 @@ export class LocalStorageService implements StorageService {
     }
   }
 
+  async deletionScope(key: string): Promise<string> {
+    this.getPathForKey(key);
+    const root = await realpath(this.rootPath);
+    this.assertOutsideSource(root, await realpath(this.sourcePath));
+    return `local:${root}`;
+  }
+
+  async purge(key: string): Promise<void> {
+    await this.deletionScope(key);
+    await this.delete(key);
+    if (await this.exists(key)) throw new Error('El archivo local sigue disponible');
+  }
+
   private async ensureSafeRoot(): Promise<void> {
     try {
       await mkdir(this.rootPath, { recursive: true, mode: 0o700 });

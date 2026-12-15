@@ -94,6 +94,12 @@ export class ComisionesController {
   @Roles('administrador', 'administrador financiero')
   configHistory(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UsuarioAutenticado) { return this.service.historyConfiguracion(id, user); }
 
+  @Get('comisiones/pagos-sin-distribucion')
+  @Roles('administrador', 'administrador financiero')
+  listPendingDistribution(@Query() query: QueryComisionesDto, @CurrentUser() user: UsuarioAutenticado) {
+    return this.service.findPaymentsWithoutDistribution(query, user);
+  }
+
   @Get('comisiones')
   @ApiOperation({ summary: 'Consultar snapshots de comisiones', description: 'El asesor solo obtiene su concepto Asesor y contratos propios; contrato_id se aplica junto con el aislamiento. Los importes Decimal salen como string y las fechas como ISO.' })
   @ApiOkResponse({ description: '{data, page, limit, total}; cada fila incluye pago, folio contractual, concepto y estado.' })

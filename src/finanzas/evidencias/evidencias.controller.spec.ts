@@ -87,7 +87,33 @@ describe('EvidenciasController HTTP upload boundary', () => {
       '39987e79-6ff9-40c7-b069-6aeb3d122cd8',
       expect.objectContaining({ originalname: 'receipt.pdf', buffer }),
       user,
+      undefined,
     );
+  });
+
+  it('passes the optional correction method as a number and rejects a non-integer', async () => {
+    const route = '/api/finanzas/pagos/39987e79-6ff9-40c7-b069-6aeb3d122cd8/evidencias';
+    const buffer = Buffer.from('%PDF-1.7 fixture');
+    await request(app.getHttpServer())
+      .post(route)
+      .query({ forma_pago_correccion: '12' })
+      .set('Authorization', 'Bearer test')
+      .attach('file', buffer, { filename: 'receipt.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    expect(service.upload).toHaveBeenCalledWith(
+      '39987e79-6ff9-40c7-b069-6aeb3d122cd8',
+      expect.objectContaining({ buffer }),
+      user,
+      12,
+    );
+    service.upload.mockClear();
+    await request(app.getHttpServer())
+      .post(route)
+      .query({ forma_pago_correccion: '12.2' })
+      .set('Authorization', 'Bearer test')
+      .attach('file', buffer, { filename: 'receipt.pdf', contentType: 'application/pdf' })
+      .expect(400);
+    expect(service.upload).not.toHaveBeenCalled();
   });
 
   it('enforces the configured Multer size limit before the service', async () => {

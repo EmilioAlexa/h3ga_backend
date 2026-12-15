@@ -11,10 +11,30 @@ import { EditReceptorDispersionDto } from './dto/edit-receptor-dispersion.dto';
 import { ReceiverAudit } from './receiver-audit';
 import { SaveConfiguracionDispersionDto, QueryComisionesDto } from './dto/save-configuracion-dispersion.dto';
 
+export const IMSS_MODALITIES = ['M10', 'M40', 'M40R'];
+
 type UsuarioAutenticado = { id: string; activo: boolean; roles: { nombre: string } };
 const ADMIN = ['administrador', 'administrador financiero'];
 const ESTADO_PENDIENTE = 'Pendiente de dispersión';
 const ESTADO_DISPERSADA = 'Dispersada';
+
+const commissionPaymentSelect = {
+        id: true, fecha_pago: true, folio_recibo: true, referencia_pago: true,
+        formas_pago: { select: { nombre: true } },
+        pagos_programados: { select: { numero_pago: true } },
+        historial_estados_pago: {
+          where: { estados_pago_historial_estados_pago_estado_nuevo_idToestados_pago: { nombre: 'Validado' } },
+          orderBy: [{ fecha_cambio: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { fecha_cambio: true },
+        },
+        contratos: { select: {
+          id: true, folio: true, asesor_id: true,
+          clientes: { select: { nombre: true, apellido_paterno: true, apellido_materno: true } },
+          servicios: { select: { nombre: true, codigo_folio: true } },
+          usuarios: { select: { nombre: true, apellido_paterno: true, apellido_materno: true } },
+        } },
+} satisfies Prisma.pagosSelect;
 
 const PAYMENT_DISTRIBUTION = {
   estados_pago: { select: { nombre: true } },
@@ -83,7 +103,7 @@ export class ComisionesService {
     const concepts = await this.prisma.conceptos_dispersion.findMany({ where: { id: { in: dto.configuracion.map(x => x.concepto_id) }, activo: true } });
     if (concepts.length !== new Set(dto.configuracion.map(x => x.concepto_id)).size || concepts.some(x => x.es_remanente || x.tipo_destino === 'empresa')) throw new BadRequestException('Incluye únicamente conceptos activos que admiten configuración');
     const imssRow = dto.configuracion.find(x => concepts.find(c => c.id === x.concepto_id)?.nombre === 'IMSS');
-    const imssRequired = ['M10', 'M40', 'M40R'].includes(contract.servicios.codigo_folio ?? '');
+    const imssRequired = IMSS_MODALITIES.includes(contract.servicios.codigo_folio ?? '');
     if (imssRow && !imssRequired) throw new BadRequestException('IMSS solo se configura para Modalidad 10, Modalidad 40 o M40 Retroactiva');
     if (imssRequired && (!imssRow || new Prisma.Decimal(imssRow.valor).lte(0))) throw new BadRequestException('La modalidad requiere un porcentaje IMSS explícito mayor que cero');
     if (imssRow?.receptor_dispersion_id) throw new BadRequestException('IMSS no requiere receptor individual');
@@ -199,7 +219,9 @@ export class ComisionesService {
         historial_estados_comisiones: { orderBy: [{ fecha_cambio: 'asc' }, { id: 'asc' }] },
       },
     });
-    if (!previous.length) return futureOnly('El pago seleccionado no tiene comisiones generadas.');
+    if (!previous.length && !IMSS_MODALITIES.includes(payment.contratos.servicios.codigo_folio ?? '')) {
+      return futureOnly('El pago seleccionado no tiene comisiones generadas.');
+    }
     if (previous.some(line => line.dispersiones_comision)) return futureOnly('El pago ya tiene una transferencia documentada.');
     if (previous.some(line => line.estados_comisiones.nombre !== ESTADO_PENDIENTE ||
       line.historial_estados_comisiones.some(event => event.estado_nuevo_id !== line.estado_id ||
@@ -426,6 +448,26 @@ export class ComisionesService {
     }
   }
 
+  async findPaymentsWithoutDistribution(query: QueryComisionesDto, user: UsuarioAutenticado) {
+    this.ensureAdmin(user);
+    const where: Prisma.pagosWhereInput = {
+      ...(query.pago_id ? { id: query.pago_id } : {}),
+      ...(query.contrato_id ? { contrato_id: query.contrato_id } : {}),
+      estados_pago: { nombre: 'Validado' },
+      contratos: { servicios: { codigo_folio: { in: IMSS_MODALITIES } } },
+      comisiones: { none: {} },
+    };
+    const [data, total] = await Promise.all([
+      this.prisma.pagos.findMany({
+        where, skip: (query.page - 1) * query.limit, take: query.limit,
+        orderBy: [{ fecha_registro: 'desc' }, { id: 'desc' }],
+        select: { ...commissionPaymentSelect, monto: true },
+      }),
+      this.prisma.pagos.count({ where }),
+    ]);
+    return { data, page: query.page, limit: query.limit, total };
+  }
+
   async findComisiones(query: QueryComisionesDto, user: UsuarioAutenticado) {
     if (!user.activo || !['asesor', ...ADMIN].includes(user.roles.nombre)) throw new ForbiddenException();
     const where: Prisma.comisionesWhereInput = { ...(query.pago_id ? { pago_id: query.pago_id } : {}), ...(query.estado_id ? { estado_id: query.estado_id } : {}), ...(query.contrato_id ? { pagos: { contrato_id: query.contrato_id } } : {}) };
@@ -443,23 +485,7 @@ export class ComisionesService {
       tipo_calculo: true, valor_aplicado: true,
       conceptos_dispersion: true, estados_comisiones: true,
       historial_estados_comisiones: { orderBy: { fecha_cambio: 'asc' }, select: { cambiado_por: true, fecha_cambio: true, comentario: true } },
-      pagos: { select: {
-        id: true, fecha_pago: true, folio_recibo: true, referencia_pago: true,
-        formas_pago: { select: { nombre: true } },
-        pagos_programados: { select: { numero_pago: true } },
-        historial_estados_pago: {
-          where: { estados_pago_historial_estados_pago_estado_nuevo_idToestados_pago: { nombre: 'Validado' } },
-          orderBy: [{ fecha_cambio: 'desc' }, { id: 'desc' }],
-          take: 1,
-          select: { fecha_cambio: true },
-        },
-        contratos: { select: {
-          id: true, folio: true, asesor_id: true,
-          clientes: { select: { nombre: true, apellido_paterno: true, apellido_materno: true } },
-          servicios: { select: { nombre: true, codigo_folio: true } },
-          usuarios: { select: { nombre: true, apellido_paterno: true, apellido_materno: true } },
-        } },
-      } },
+      pagos: { select: commissionPaymentSelect },
     } }), this.prisma.comisiones.count({ where })]);
     return { data, page: query.page, limit: query.limit, total };
   }
@@ -502,7 +528,8 @@ export class ComisionesService {
             estados_comisiones: { select: { nombre: true } },
             conceptos_dispersion: { select: { nombre: true } },
             receptores_dispersion: { select: { activo: true, usuario_id: true, usuarios_receptor: { select: { activo: true } } } },
-            pagos: { select: { estados_pago: { select: { nombre: true } }, contratos: { select: { asesor_id: true } } } },
+            pagos: { select: { id: true, monto: true, estados_pago: { select: { nombre: true } },
+              contratos: { select: { id: true, asesor_id: true, servicios: { select: { codigo_folio: true } } } } } },
           },
         });
         if (!commission) throw new NotFoundException('Comisión no encontrada');
@@ -512,6 +539,10 @@ export class ComisionesService {
         const block = this.transferBlock(commission.estados_comisiones.nombre, commission.conceptos_dispersion.nombre,
           commission.pagos.estados_pago?.nombre, commission.receptores_dispersion, commission.pagos.contratos.asesor_id);
         if (block) throw new ConflictException(block);
+        const payment = commission.pagos;
+        if (await this.requiresImssDistribution(tx, payment)) {
+          throw new ConflictException('Configura el porcentaje IMSS del pago antes de confirmar la dispersión.');
+        }
         const next = await tx.estados_comisiones.findUnique({ where: { nombre: ESTADO_DISPERSADA }, select: { id: true } });
         if (!next) throw new ConflictException('Falta el estado Dispersada');
         const row = await tx.dispersiones_comision.create({
@@ -574,15 +605,19 @@ export class ComisionesService {
     this.ensureAdmin(user);
     if (!selected) {
       return this.prisma.$transaction(async tx => {
-        const { preview, version } = await this.distributionPreview(tx, paymentId, user.id);
-        return { pago_id: paymentId, conceptos: preview, version_distribucion: version, max_comprobante_bytes: this.maxSizeBytes };
+        const { preview, version, needsConfiguration } = await this.distributionPreview(tx, paymentId, user.id);
+        return { pago_id: paymentId, conceptos: preview, version_distribucion: version,
+          requiere_configuracion: needsConfiguration, max_comprobante_bytes: this.maxSizeBytes };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     }
     try {
       return await this.prisma.$transaction(async tx => {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "pagos" WHERE "id" = ${paymentId}::uuid FOR UPDATE`);
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "comisiones" WHERE "pago_id" = ${paymentId}::uuid ORDER BY "id" FOR UPDATE`);
-        const { rows, preview, version } = await this.distributionPreview(tx, paymentId, user.id);
+        const { rows, preview, version, needsConfiguration } = await this.distributionPreview(tx, paymentId, user.id);
+        if (needsConfiguration) {
+          throw new ConflictException('Configura el porcentaje IMSS del pago antes de confirmar la dispersión.');
+        }
         if (expectedVersion && expectedVersion !== version) {
           throw new ConflictException('La distribución cambió. Consulta nuevamente los importes antes de confirmar.');
         }
@@ -615,10 +650,33 @@ export class ComisionesService {
     }
   }
 
+  private async requiresImssDistribution(
+    tx: Prisma.TransactionClient,
+    payment: { id: string; monto: Prisma.Decimal; contratos: { id: string; servicios?: { codigo_folio: string | null } } },
+    snapshots?: { valor_aplicado: Prisma.Decimal; conceptos_dispersion: { nombre: string } }[],
+  ) {
+    if (!IMSS_MODALITIES.includes(payment.contratos?.servicios?.codigo_folio ?? '')) return false;
+    if (snapshots?.length === 0) return true;
+    const positiveImss = snapshots
+      ? snapshots.some(line => line.conceptos_dispersion.nombre === 'IMSS' && line.valor_aplicado.gt(0))
+      : await tx.comisiones.count({ where: {
+          pago_id: payment.id, conceptos_dispersion: { nombre: 'IMSS' }, valor_aplicado: { gt: 0 },
+        } }) > 0;
+    if (positiveImss) return false;
+    // A configured positive rate can round to zero cents on a sufficiently small payment.
+    const config = await tx.contrato_dispersion_detalle.findFirst({ where: {
+      contrato_id: payment.contratos.id, activo: true, valor: { gt: 0 },
+      conceptos_dispersion: { nombre: 'IMSS' },
+    }, select: { valor: true } });
+    return !config || !payment.monto.mul(config.valor).div(100)
+      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).isZero();
+  }
+
   private async distributionPreview(tx: Prisma.TransactionClient, paymentId: string, actorId: string) {
     const payment = await tx.pagos.findUnique({
       where: { id: paymentId },
-      select: { estados_pago: { select: { nombre: true } }, contratos: { select: { asesor_id: true } } },
+      select: { id: true, monto: true, estados_pago: { select: { nombre: true } },
+        contratos: { select: { id: true, asesor_id: true, servicios: { select: { codigo_folio: true } } } } },
     });
     if (!payment) throw new NotFoundException('Pago no encontrado');
     const rows = await tx.comisiones.findMany({
@@ -632,6 +690,7 @@ export class ComisionesService {
           select: { comentario: true, cambiado_por: true } },
       },
     });
+    const needsConfiguration = await this.requiresImssDistribution(tx, payment, rows);
     const reserved = await tx.cortes_pagos_reservados.count({ where: { pago_id: paymentId } });
     const preview = rows.map(row => {
       const state = row.estados_comisiones.nombre;
@@ -656,11 +715,13 @@ export class ComisionesService {
         bloqueo: state === ESTADO_DISPERSADA ? 'Ya dispersada' :
           state !== ESTADO_PENDIENTE ? 'Estado no elegible' :
           payment.estados_pago?.nombre !== 'Validado' ? 'Pago no validado' :
+          needsConfiguration ? 'Configura la distribución IMSS del pago' :
           reserved ? 'Pago reservado en un corte' : row.detalle_prenomina_id ? 'Incluida en prenómina' :
           transfer ? 'Tiene transferencia confirmada' : null,
         confirmacion_administrativa: administrativelyConfirmed,
         confirmacion_solicitud_id: requestId,
         bloqueo_transferencia: transfer ? 'La comisión ya tiene una transferencia registrada' :
+          needsConfiguration ? 'Configura la distribución IMSS del pago' :
           this.transferBlock(state, concept, payment.estados_pago?.nombre, row.receptores_dispersion, payment.contratos?.asesor_id),
         transferencia: transfer ? {
           id: transfer.id, referencia: transfer.referencia_transferencia, registrado_en: transfer.confirmado_en,
@@ -670,7 +731,7 @@ export class ComisionesService {
       };
     });
     const version = createHash('sha256').update(JSON.stringify(preview.map(line => [line.version_linea, line.bloqueo]))).digest('hex');
-    return { rows, preview, version };
+    return { rows, preview, version, needsConfiguration };
   }
 
   private commissionVersion(row: Pick<Prisma.comisionesUncheckedCreateInput,
@@ -740,7 +801,16 @@ export class ComisionesService {
     if (!payment) throw new NotFoundException('Pago no encontrado');
     if (payment.estados_pago?.nombre !== 'Validado') throw new ConflictException('Solo un pago Validado puede generar comisiones');
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "contratos" WHERE "id" = ${payment.contratos.id}::uuid FOR UPDATE`);
-    for (const line of await this.planDistribution(tx, payment)) {
+    let distribution: PendingDistributionLine[];
+    try {
+      distribution = await this.planDistribution(tx, payment);
+    } catch (error) {
+      // This planner is read-only. Modal payments can be settled before configuring distribution.
+      if (IMSS_MODALITIES.includes(payment.contratos.servicios.codigo_folio ?? '') &&
+          error instanceof ConflictException) return;
+      throw error;
+    }
+    for (const line of distribution) {
       const created = await tx.comisiones.create({ data: line, select: { id: true } });
       const comentario = line.contrato_dispersion_detalle_id
         ? 'Comisión generada al validar el pago'
@@ -768,9 +838,11 @@ export class ComisionesService {
       referidor = { id: rows[0].id, nombre: [rows[0].nombre, rows[0].apellido_paterno, rows[0].apellido_materno].filter(Boolean).join(' ') };
     }
     const imss = configs.find(c => c.conceptos_dispersion.nombre === 'IMSS');
-    const imssRequired = ['M10', 'M40', 'M40R'].includes(payment.contratos.servicios.codigo_folio ?? '');
+    const imssRequired = IMSS_MODALITIES.includes(payment.contratos.servicios.codigo_folio ?? '');
     if (imss && !imssRequired) throw new ConflictException('IMSS no aplica a este contrato');
-    if (imssRequired && (!imss || new Prisma.Decimal(imss.valor).lte(0))) throw new ConflictException('El pago no puede validarse sin un porcentaje IMSS configurado explícitamente');
+    if (imssRequired && (!imss || new Prisma.Decimal(imss.valor).lte(0))) {
+      throw new ConflictException('Configura un porcentaje IMSS mayor que cero para distribuir el pago.');
+    }
     const pending = await tx.estados_comisiones.findUnique({ where: { nombre: ESTADO_PENDIENTE } });
     const company = await tx.conceptos_dispersion.findFirst({ where: { es_remanente: true, activo: true } });
     if (!pending || !company) throw new ConflictException('Falta aplicar la migración de comisiones y conceptos de dispersión');
