@@ -87,15 +87,19 @@ describe('Contratos HTTP de Modalidades y expediente', () => {
   it('rechaza campos ajenos y tipos de documento inválidos en HTTP', async () => {
     await request(app.getHttpServer()).post(`${base}/modalidad_10/documentos`).auth(token(), { type: 'bearer' })
       .field('tipo_documento_id', '0').attach('archivo', Buffer.from('%PDF-1.7'), 'a.pdf').expect(400);
+    await request(app.getHttpServer()).post(`${base}/modalidad_10/documentos`).auth(token(), { type: 'bearer' })
+      .field('tipo_documento_id', '1').field('observaciones', 'No admitidas').attach('archivo', Buffer.from('%PDF-1.7'), 'a.pdf').expect(400);
     await request(app.getHttpServer()).patch(`${base}/modalidad_10/documentos/${id}`).auth(token(), { type: 'bearer' })
       .send({ archivo_path: 'ajeno.pdf' }).expect(400);
+    await request(app.getHttpServer()).patch(`${base}/modalidad_10/documentos/${id}`).auth(token(), { type: 'bearer' })
+      .field('cliente_id', id).expect(400);
     expect(service.cargarDocumento).not.toHaveBeenCalled();
     expect(service.editarDocumento).not.toHaveBeenCalled();
   });
   it('edita metadatos bajo la ruta de Modalidades', async () => {
     await request(app.getHttpServer()).patch(`${base}/modalidad_10/documentos/${id}`).auth(token(), { type: 'bearer' })
-      .send({ observaciones: 'Revisar' }).expect(200);
-    expect(service.editarDocumento).toHaveBeenCalledWith(id, 'modalidad_10', id, expect.objectContaining({ observaciones: 'Revisar' }), expect.objectContaining({ id }));
+      .field('nombre_archivo_original', 'nuevo.pdf').expect(200);
+    expect(service.editarDocumento).toHaveBeenCalledWith(id, 'modalidad_10', id, expect.objectContaining({ nombre_archivo_original: 'nuevo.pdf' }), undefined, expect.objectContaining({ id }));
   });
   it.each([
     ['visualizar', 'application/pdf', 'inline'], ['visualizar', 'application/msword', 'attachment'], ['descargar', 'image/png', 'attachment'],

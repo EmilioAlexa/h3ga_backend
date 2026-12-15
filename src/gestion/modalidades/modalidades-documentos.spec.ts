@@ -17,7 +17,7 @@ const aplicacion = { id: 'app', cliente_id: clienteId, diagnostico_especializado
 
 function fixture() {
   const db = {
-    $queryRaw: jest.fn().mockResolvedValue([{ id: clienteId }]),
+    $queryRaw: jest.fn().mockResolvedValue([{ id: clienteId, eliminado_en: null }]),
     $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(),
     clientes: { findFirst: jest.fn().mockResolvedValue({ id: clienteId }) },
@@ -98,7 +98,7 @@ describe('Documentos propios de Modalidades', () => {
   it('consulta solo la etapa de la modalidad y conserva el detalle general', async () => {
     const { db, service } = fixture();
     const rows = await service.listarDocumentos(clienteId, modalidad, asesor);
-    expect(db.documentos_clientes.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { cliente_id: clienteId, etapa_tramite_id: etapaId } }));
+    expect(db.documentos_clientes.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { cliente_id: clienteId, etapa_tramite_id: etapaId, eliminado_en: null } }));
     expect(rows[0]).not.toHaveProperty('archivo_path');
     db.documentos_clientes.findMany.mockResolvedValue([]);
     expect(await service.listarDocumentos(clienteId, modalidad, asesor)).toEqual([]);
@@ -130,34 +130,97 @@ describe('Documentos propios de Modalidades', () => {
     const ajeno = fixture(); ajeno.db.documentos_clientes.findFirst.mockResolvedValue(null);
     await expect(ajeno.service.obtenerDocumento(clienteId, modalidad, documentoId, asesor)).rejects.toBeInstanceOf(NotFoundException);
     const protegido = fixture(); protegido.db.documentos_clientes.findFirst.mockResolvedValue({ ...documento, estatus: 'si' });
-    await expect(protegido.service.editarDocumento(clienteId, modalidad, documentoId, { observaciones: 'texto' }, asesor)).rejects.toBeInstanceOf(ConflictException);
+    await expect(protegido.service.editarDocumento(clienteId, modalidad, documentoId, { nombre_archivo_original: 'nuevo.pdf' }, undefined, asesor)).rejects.toBeInstanceOf(ConflictException);
     expect(protegido.db.documentos_clientes.update).not.toHaveBeenCalled();
   });
 
-  it('edita solo metadatos permitidos', async () => {
+  it('edita tipo y nombre sin duplicar el archivo ni cambiar el identificador', async () => {
     const { db, service } = fixture();
-    await expect(service.editarDocumento(clienteId, modalidad, documentoId, { archivo_path: 'otro' } as never, asesor)).rejects.toBeInstanceOf(BadRequestException);
-    const result = await service.editarDocumento(clienteId, modalidad, documentoId, { numero_referencia: 'F-1' }, asesor);
-    expect(db.documentos_clientes.update).toHaveBeenCalledWith(expect.objectContaining({ data: {} })); // el folio es inmutable: se ignora
+    await expect(service.editarDocumento(clienteId, modalidad, documentoId, { archivo_path: 'otro' } as never, undefined, asesor)).rejects.toBeInstanceOf(BadRequestException);
+    const result = await service.editarDocumento(clienteId, modalidad, documentoId, { tipo_documento_id: 1, nombre_archivo_original: 'nuevo.pdf' }, undefined, asesor);
+    expect(db.documentos_clientes.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ tipo_documento_id: 1, nombre_archivo_original: 'nuevo.pdf' }) }));
     expect(result).not.toHaveProperty('archivo_path');
   });
 
-  it('elimina solo registro libre de referencias y conserva archivo', async () => {
-    const { db, storage, service } = fixture();
-    await service.eliminarDocumento(clienteId, modalidad, documentoId, asesor);
-    expect(db.documentos_clientes.delete).toHaveBeenCalledWith({ where: { id: documentoId } });
-    expect(storage.remove).not.toHaveBeenCalled();
-    const referido = fixture(); referido.db.documentos_clientes.findFirst.mockResolvedValue({ ...documento, _count: { envios_documento: 1, serviciosComplementariosDocumentos: 0 } });
-    await expect(referido.service.eliminarDocumento(clienteId, modalidad, documentoId, asesor)).rejects.toBeInstanceOf(ConflictException);
+  it('rechaza nombres peligrosos y extensiones incompatibles', async () => {
+    const { service } = fixture();
+    await expect(service.editarDocumento(clienteId, modalidad, documentoId, { nombre_archivo_original: '../otro.pdf' }, undefined, asesor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.editarDocumento(clienteId, modalidad, documentoId, { nombre_archivo_original: 'otro.docx' }, undefined, asesor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.editarDocumento(clienteId, modalidad, documentoId, { nombre_archivo_original: null } as never, undefined, asesor)).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('rechaza documentos de otra etapa y fallos de persistencia al borrar', async () => {
+  it('traslada solo a una modalidad asignada y conserva el identificador', async () => {
+    const { db, service } = fixture();
+    db.modalidades_aplicacion.findMany.mockResolvedValue([{ ...aplicacion, aplica_m40r: true, tipo_modalidad: 'mixto', fase_m40r_id: 1, estatus_m40r_id: 1, seguimientos: [{ modalidad }, { modalidad: 'modalidad_40_retroactiva' }] }]);
+    db.etapas_tramite.findMany.mockResolvedValueOnce([{ id: etapaId }]).mockResolvedValueOnce([{ id: '66666666-6666-4666-8666-666666666666' }]);
+    const result = await service.editarDocumento(clienteId, modalidad, documentoId, { modalidad_destino: 'modalidad_40_retroactiva' }, undefined, asesor);
+    expect(db.documentos_clientes.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: documentoId }, data: { etapa_tramite_id: '66666666-6666-4666-8666-666666666666' } }));
+    expect(result.modalidad).toBe('modalidad_40_retroactiva');
+  });
+
+  it('rechaza destino no asignado antes de modificar el documento', async () => {
+    const { db, service } = fixture();
+    await expect(service.editarDocumento(clienteId, modalidad, documentoId, { modalidad_destino: 'modalidad_40_retroactiva' }, undefined, asesor)).rejects.toBeInstanceOf(NotFoundException);
+    expect(db.documentos_clientes.update).not.toHaveBeenCalled();
+  });
+
+  it('conserva el archivo original si falla el reemplazo', async () => {
+    const { db, storage, service } = fixture();
+    storage.save.mockRejectedValue(new Error('almacén'));
+    await expect(service.editarDocumento(clienteId, modalidad, documentoId, {}, archivo, asesor)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(db.documentos_clientes.update).not.toHaveBeenCalled();
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('reemplaza el archivo conservando el identificador y el anterior para conciliación', async () => {
+    const { db, storage, service } = fixture();
+    const result = await service.editarDocumento(clienteId, modalidad, documentoId, {}, archivo, asesor);
+    expect(db.documentos_clientes.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: documentoId }, data: expect.objectContaining({ archivo_path: 'nueva.pdf', mime_type: 'application/pdf' }) }));
+    expect(result.id).toBe(documentoId);
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('no borra el reemplazo si falla la confirmación de la base de datos', async () => {
+    const { db, storage, service } = fixture();
+    db.documentos_clientes.update.mockRejectedValue(new Error('DB'));
+    await expect(service.editarDocumento(clienteId, modalidad, documentoId, {}, archivo, asesor)).rejects.toThrow('DB');
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('elimina lógicamente sin borrar registro ni archivo', async () => {
+    const { db, storage, service } = fixture();
+    await service.eliminarDocumento(clienteId, modalidad, documentoId, asesor);
+    expect(db.documentos_clientes.update).toHaveBeenCalledWith({ where: { id: documentoId }, data: { eliminado_en: expect.any(Date), eliminado_por: asesor.id } });
+    expect(db.documentos_clientes.delete).not.toHaveBeenCalled();
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+  it('permite eliminar documentos confirmados o referenciados', async () => {
+    const { db, service } = fixture();
+    db.documentos_clientes.findFirst.mockResolvedValue({ ...documento, estatus: 'si', _count: { envios_documento: 1, serviciosComplementariosDocumentos: 1 } });
+    await service.eliminarDocumento(clienteId, modalidad, documentoId, asesor);
+    expect(db.documentos_clientes.update).toHaveBeenCalledTimes(1);
+    expect(db.documentos_clientes.delete).not.toHaveBeenCalled();
+  });
+  it('repite DELETE sin cambiar fecha ni responsable originales', async () => {
+    const { db, service } = fixture();
+    db.$queryRaw.mockResolvedValueOnce([{ id: clienteId }]).mockResolvedValueOnce([{ id: documentoId, eliminado_en: new Date('2020-01-01') }]);
+    await service.eliminarDocumento(clienteId, modalidad, documentoId, asesor);
+    expect(db.documentos_clientes.update).not.toHaveBeenCalled();
+  });
+  it('permite DELETE en modalidad concluida y rechaza otro asesor', async () => {
+    const concluida = fixture();
+    concluida.db.modalidades_aplicacion.findMany.mockResolvedValue([{ ...aplicacion, fase_m10_id: 106, estatus_m10_id: 206 }]);
+    await concluida.service.eliminarDocumento(clienteId, modalidad, documentoId, asesor);
+    expect(concluida.db.documentos_clientes.update).toHaveBeenCalledTimes(1);
+    const ajeno = fixture(); ajeno.db.$queryRaw.mockResolvedValue([]);
+    await expect(ajeno.service.eliminarDocumento(clienteId, modalidad, documentoId, asesor)).rejects.toBeInstanceOf(NotFoundException);
+    expect(ajeno.db.documentos_clientes.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza documentos de otra etapa al solicitar el borrado', async () => {
     const otraEtapa = fixture(); otraEtapa.db.$queryRaw.mockResolvedValueOnce([{ id: clienteId }]).mockResolvedValueOnce([]);
     await expect(otraEtapa.service.eliminarDocumento(clienteId, modalidad, documentoId, asesor)).rejects.toBeInstanceOf(NotFoundException);
     expect(otraEtapa.db.documentos_clientes.delete).not.toHaveBeenCalled();
-    const fallo = fixture(); fallo.db.documentos_clientes.delete.mockRejectedValue(new Error('DB'));
-    await expect(fallo.service.eliminarDocumento(clienteId, modalidad, documentoId, asesor)).rejects.toBeInstanceOf(ServiceUnavailableException);
-    expect(fallo.storage.remove).not.toHaveBeenCalled();
   });
 
   it('entrega archivo solo después de verificar el documento', async () => {

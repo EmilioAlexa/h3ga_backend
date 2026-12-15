@@ -93,7 +93,7 @@ export class CorreccionesLecturaService {
           },
         },
         documentos_clientes: {
-          where: { tipo_documento: { nombre: { in: [DOCUMENTO_UNIFICACION_NSS, ...DOCUMENTOS_RECUPERACION] } } },
+          where: { eliminado_en: null, tipo_documento: { nombre: { in: [DOCUMENTO_UNIFICACION_NSS, ...DOCUMENTOS_RECUPERACION] } } },
           select: { tipo_documento: { select: { nombre: true } } },
         },
       },

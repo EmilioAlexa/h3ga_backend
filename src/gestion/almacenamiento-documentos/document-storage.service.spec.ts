@@ -86,6 +86,20 @@ describe('DocumentStorageService: errores del almacenamiento', () => {
     const roto: AlmacenDocumentos = { guardar: jest.fn(), leer: jest.fn(), borrar: jest.fn().mockRejectedValue(new Error('secreto')) };
     const servicio = new DocumentStorageService({ getOrThrow: () => '/x' } as unknown as ConfigService, roto);
     await expect(servicio.remove('a')).resolves.toBeUndefined();
+    await expect(servicio.removeStrict('a')).rejects.toMatchObject({ status: 503 });
+    await expect(servicio.removeStrict('a')).rejects.not.toThrow('secreto');
+  });
+
+  it('save compensa una escritura ambigua y no deja un objeto huérfano', async () => {
+    const objetos = new Map<string, Buffer>();
+    const ambiguo: AlmacenDocumentos = {
+      guardar: jest.fn(async (clave: string, contenido: Buffer) => { objetos.set(clave, contenido); throw new Error('secreto'); }),
+      leer: jest.fn(async (clave: string) => { if (!objetos.has(clave)) throw new ArchivoNoEncontradoError(clave); return objetos.get(clave)!; }),
+      borrar: jest.fn(async (clave: string) => { objetos.delete(clave); }),
+    };
+    const servicio = new DocumentStorageService({ getOrThrow: () => '/x' } as unknown as ConfigService, ambiguo);
+    await expect(servicio.save(archivo('application/pdf'))).rejects.toMatchObject({ status: 503 });
+    expect(objetos.size).toBe(0);
   });
 
   it('get propaga un fallo de almacenamiento que no es "no existe" (no lo disfraza de 404)', async () => {

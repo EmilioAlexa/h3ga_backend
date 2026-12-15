@@ -90,7 +90,7 @@ describe('DocumentosClienteService', () => {
       const { service, prisma } = montar();
       await service.listar(usuario('asesor'), CLIENTE);
       const args = prisma.documentos_clientes.findMany.mock.calls[0][0];
-      expect(args.where).toEqual({ cliente_id: CLIENTE });
+      expect(args.where).toEqual({ cliente_id: CLIENTE, eliminado_en: null });
       expect(args.orderBy).toEqual([{ fecha_carga: 'asc' }, { id: 'asc' }]);
       expect(args.select).not.toHaveProperty('archivo_path');
     });
@@ -108,7 +108,7 @@ describe('DocumentosClienteService', () => {
     it('busca el documento por id Y por cliente (uno de otro cliente da 404)', async () => {
       const { service, prisma } = montar();
       await service.obtener(usuario('asesor'), CLIENTE, DOC);
-      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE });
+      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE, eliminado_en: null });
       const otro = montar({ documento: null });
       await expect(otro.service.obtener(usuario('asesor'), CLIENTE, DOC)).rejects.toThrow('Documento no encontrado.');
     });
@@ -118,7 +118,7 @@ describe('DocumentosClienteService', () => {
     it('devuelve el contenido con el nombre y el tipo guardados, y lee el archivo por su clave interna', async () => {
       const { service, prisma, storage } = montar({ documento: { archivo_path: 'clave.pdf', nombre_archivo_original: 'Acta.pdf', mime_type: 'application/pdf' } });
       const r = await service.descargar(usuario('asesor'), CLIENTE, DOC);
-      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE });
+      expect(prisma.documentos_clientes.findFirst.mock.calls[0][0].where).toEqual({ id: DOC, cliente_id: CLIENTE, eliminado_en: null });
       expect(storage.get).toHaveBeenCalledWith('clave.pdf');
       expect(r).toMatchObject({ nombre: 'Acta.pdf', tipo: 'application/pdf' });
     });

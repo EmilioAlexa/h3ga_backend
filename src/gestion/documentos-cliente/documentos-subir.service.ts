@@ -65,7 +65,7 @@ export class DocumentosSubirService {
           // Solo los generales del tipo (los de una modalidad pertenecen a su etapa). Si el vigente está confirmado o lo referencia
           // un envío o un servicio complementario no se reemplaza ni se borra nada.
           const vigentes = await tx.documentos_clientes.findMany({
-            where: { cliente_id: cliente.id, tipo_documento_id: tipo.id, etapa_tramite_id: null },
+            where: { cliente_id: cliente.id, tipo_documento_id: tipo.id, etapa_tramite_id: null, eliminado_en: null },
             select: { id: true, archivo_path: true, estatus: true, _count: { select: { envios_documento: true, serviciosComplementariosDocumentos: true } } },
           });
           if (vigentes.some((v) => v.estatus === 'si' || v._count.envios_documento > 0 || v._count.serviciosComplementariosDocumentos > 0)) throw new ConflictException(REEMPLAZO_BLOQUEADO);

@@ -1,0 +1,9 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testRegex": "servicios-complementarios-documentos\\.e2e-spec\\.ts$",
+  "setupFiles": ["<rootDir>/servicios-complementarios-test-environment.cjs"],
+  "moduleNameMapper": { "^([.]{1,2}/.*)\\.js$": "$1" },
+  "transform": { "^.+\\.(t|j)s$": "ts-jest" }
+}

@@ -38,3 +38,12 @@ export class QuerySolicitudesDto {
 export class VincularDocumentoDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() documento_id: string;
 }
+
+export class DocumentoSolicitudDto {
+  @ApiProperty({ minimum: 1, maximum: 32767 }) @Type(() => Number) @IsInt() @Min(1) @Max(32767) tipo_documento_id: number;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() cliente_id: string;
+}
+
+export class EliminarDocumentoSolicitudDto {
+  @ApiProperty({ enum: [true] }) @Transform(({ value }) => value === 'true' ? true : value) @Equals(true) confirmar: true;
+}
