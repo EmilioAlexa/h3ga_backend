@@ -17,6 +17,10 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateContratoDto {
+  @IsOptional()
+  @IsUUID()
+  solicitud_id?: string;
+
   @ApiPropertyOptional({ description: 'Precio total pactado del servicio en MXN, independiente de cobros y saldos.', type: String })
   @ValidateIf((_object, value) => value !== undefined)
   @Matches(/^\d{1,16}(?:\.\d{1,2})?$/)
@@ -58,7 +62,7 @@ export class CreateContratoDto {
 
   @ApiPropertyOptional({
     description:
-      'Periodo descriptivo M10; M40 admite 6, 12, 24 meses o Indefinido.',
+      'M10 y M40 admiten de 1 a 32767 meses enteros o Indefinido.',
   })
   @IsOptional()
   @IsString()
@@ -105,18 +109,6 @@ export class CreateContratoDto {
   @Type(() => Date)
   @IsDate()
   fecha_contrato: Date;
-
-  @ApiProperty({
-    description:
-      'Identificador de un estado existente del catálogo estados-contrato.',
-    minimum: 1,
-    maximum: 32767,
-  })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(32767)
-  estado_contrato_id: number;
 
   @ApiPropertyOptional({
     description: 'Cantidad de pagos indicada para el contrato.',

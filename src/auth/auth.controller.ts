@@ -21,7 +21,7 @@ import {
 
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { LIMITE_LOGIN } from '../config/limitador.config';
 
 @Controller('auth')
@@ -67,7 +67,6 @@ export class AuthController {
   }
 
   @Post('forgot-password')
-  @UseGuards(ThrottlerGuard)
   @ApiOperation({ summary: 'Solicitar recuperación de contraseña' })
   @ApiCreatedResponse({
     description:
@@ -83,7 +82,6 @@ export class AuthController {
   }
 
   @Post('reset-password')
-  @UseGuards(ThrottlerGuard)
   @ApiOperation({ summary: 'Restablecer contraseña' })
   @Throttle({ default: { limit: 5, ttl: 600000 } })
   @ApiCreatedResponse({ description: 'Contraseña actualizada correctamente.' })

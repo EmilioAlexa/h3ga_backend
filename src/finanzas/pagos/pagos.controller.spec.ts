@@ -327,6 +327,7 @@ describe('PagosController (JWT, amounts, roles, history and ownership)', () => {
     };
 
     prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ ready: false }]),
       usuarios: {
         findUnique: jest.fn(
           async ({ where }: any) => users.get(where.id) ?? null,
@@ -484,7 +485,7 @@ describe('PagosController (JWT, amounts, roles, history and ownership)', () => {
     expect(response.body.estado_pago_id).toBe(1);
   });
 
-  it('requires cash receipt folio and an active receiving user', async () => {
+  it('accepts cash without receipt or reference and requires an active receiving user', async () => {
     const token = await tokenFor(ids.advisor);
     const body = {
       contrato_id: ids.contract,
@@ -505,10 +506,11 @@ describe('PagosController (JWT, amounts, roles, history and ownership)', () => {
     const response = await request(app.getHttpServer())
       .post('/api/finanzas/pagos')
       .set('Authorization', `Bearer ${token}`)
-      .send({ ...body, folio_recibo: 'REC-001', recibido_por: ids.receiver })
+      .send({ ...body, referencia_pago: null, recibido_por: ids.receiver })
       .expect(201);
     expect(response.body).toMatchObject({
-      folio_recibo: 'REC-001',
+      folio_recibo: null,
+      referencia_pago: null,
       recibido_por: ids.receiver,
       registrado_por: ids.advisor,
     });

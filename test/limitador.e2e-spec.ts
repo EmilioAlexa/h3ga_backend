@@ -50,7 +50,11 @@ describe('Limitador de solicitudes configurable (e2e ligera)', () => {
     Object.assign(process.env, env);
     const modulo = await Test.createTestingModule({ imports: [RaizModule] })
       .overrideProvider(AuthService)
-      .useValue({ login: async () => ({ access_token: 'x' }) })
+      .useValue({
+        login: async () => ({ access_token: 'x' }),
+        forgotPassword: async () => ({ message: 'Solicitud procesada' }),
+        resetPassword: async () => ({ message: 'Contraseña actualizada' }),
+      })
       .compile();
     app = modulo.createNestApplication();
     aplicarTrustProxy(app.getHttpAdapter().getInstance());
@@ -86,6 +90,28 @@ describe('Limitador de solicitudes configurable (e2e ligera)', () => {
     for (let i = 0; i < 6; i++) estados.push((await login(http())).status);
     expect(estados).toEqual([201, 201, 201, 201, 201, 429]);
   });
+
+  it.each([
+    ['forgot-password', 3, { correo_electronico: 'a@b.test' }],
+    [
+      'reset-password',
+      5,
+      {
+        correo_electronico: 'a@b.test',
+        codigo: '123456',
+        nueva_contrasena: 'NuevaSecreta123',
+      },
+    ],
+  ] as const)(
+    'cuenta una sola vez cada solicitud de %s',
+    async (ruta, limite, cuerpo) => {
+      const { http } = await arrancar();
+      for (let intento = 0; intento < limite; intento++) {
+        await request(http()).post('/api/auth/' + ruta).send(cuerpo).expect(201);
+      }
+      await request(http()).post('/api/auth/' + ruta).send(cuerpo).expect(429);
+    },
+  );
 
   it('otra ruta autenticada tolera más de 5 solicitudes por minuto (por omisión 120)', async () => {
     const { http, token } = await arrancar();

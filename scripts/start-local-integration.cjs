@@ -53,7 +53,7 @@ function verifyDatabase() {
     report.actual.schema !== target.schema ||
     Number(report.actual.port) !== target.port ||
     !['127.0.0.1', '::1'].includes(report.actual.address) ||
-    report.migrations_applied !== 38
+    report.migrations_applied !== 44
   ) {
     throw new Error('La base efectiva o el historial autorizado de migraciones de Test no coinciden');
   }
@@ -64,8 +64,8 @@ function verifyDatabase() {
 ], false);
 
 const installed =
-  report.migrations_applied === 38 &&
-  status.includes('38 migrations found') &&
+  report.migrations_applied === 44 &&
+  status.includes('44 migrations found') &&
   status.includes('Database schema is up to date!');
 
 if (!installed) {
@@ -75,7 +75,7 @@ if (!installed) {
 }
 
 console.log(
-  `PostgreSQL Test verificado; ${report.migrations_applied}/38 migraciones. Esquema al dia.`
+  `PostgreSQL Test verificado; ${report.migrations_applied}/44 migraciones. Esquema al dia.`
 );
 }
 
@@ -87,14 +87,33 @@ async function assertPortAvailable(httpPort) {
   });
 }
 
+function buildIntegration() {
+  console.log('Compilando NestJS desde el código fuente para la integración local.');
+  const cli = require.resolve('@nestjs/cli/bin/nest.js');
+  const result = spawnSync(process.execPath, [cli, 'build'], {
+    cwd: projectRoot,
+    env: process.env,
+    stdio: 'inherit',
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error('La compilación de NestJS falló. Se canceló el arranque de integración.');
+  }
+  const entrypoint = path.join(projectRoot, 'dist', 'main.js');
+  if (!existsSync(entrypoint)) {
+    throw new Error('La compilación no generó dist/main.js.');
+  }
+  return entrypoint;
+}
+
 async function main() {
   const options = argumentsForIntegration(process.argv.slice(2));
   verifyDatabase();
   await assertPortAvailable(options.httpPort);
   console.log(`API local: http://127.0.0.1:${options.httpPort}/api; origen Flutter Web: http://localhost:${options.webPort}.`);
   if (options.checkOnly) return;
-  const entrypoint = path.join(projectRoot, 'dist', 'main.js');
-  if (!existsSync(entrypoint)) throw new Error('Falta dist/main.js; ejecutar pnpm build primero');
+  const entrypoint = buildIntegration();
+  await assertPortAvailable(options.httpPort);
   const child = spawn(process.execPath, [entrypoint], {
     cwd: projectRoot,
     stdio: 'inherit',

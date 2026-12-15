@@ -10,4 +10,6 @@ export abstract class StorageService {
   abstract exists(key: string): Promise<boolean>;
   abstract get(key: string): Promise<StoredObject>;
   abstract delete(key: string): Promise<void>;
+  abstract deletionScope(key: string): Promise<string>;
+  abstract purge(key: string): Promise<void>;
 }

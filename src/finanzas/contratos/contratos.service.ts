@@ -1,8 +1,22 @@
+import { createHash } from 'node:crypto';
+import { contractRequestReady } from '../shared/document-lifecycle';
+import { contractStateFinancialPolicy } from './contract-state-policy';
+import { ContractHistory } from './contract-history';
+import { ContractApdModalities } from './contract-apd-modalities';
+import { CreateApdModalityDto, UpdateApdModalityDto } from './dto/apd-modalities.dto';
+import { ContractFollowup, ContractActor } from './contract-followup';
+import { ContractProviders } from './contract-providers';
+import { UpdateSeguimientoContratoDto, CreateProveedorApdDto, UpdateProveedorApdDto } from './dto/update-seguimiento-contrato.dto';
+import { ContractCorrection } from './contract-correction';
+import { CorrectCondicionesContratoDto } from './dto/correct-condiciones-contrato.dto';
+import { ContractStateTransition } from './contract-state-transition';
+import { ChangeEstadoContratoDto } from './dto/change-estado-contrato.dto';
 import { contractualConditions, ContractualConditionsStore } from './contractual-conditions';
-import { calcularResumenContratos } from './contratos-resumen';
+import { calcularResumenContratos, terminoContractual, terminoEnVentana, ventanaPorFinalizar } from './contratos-resumen';
 import { ContractSchemaService } from './contract-schema.service';
 import {
   BadRequestException,
+  ServiceUnavailableException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -155,12 +169,17 @@ export class ContratosService {
       where.folio = { contains: search, mode: 'insensitive' };
     }
 
+    const now = new Date();
+    const endingWindow = ventanaPorFinalizar(now);
     const conditionsStore = new ContractualConditionsStore(this.prisma);
     const skip = (page - 1) * limit;
     const [data, total, resumen] = await Promise.all([
       this.prisma.contratos.findMany({
         where,
-        select: contratoSelect,
+        select: {
+          ...contratoSelect,
+          clientes: { select: { ...contratoSelect.clientes.select, pausado: true } },
+        },
         orderBy: [{ fecha_contrato: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
@@ -185,11 +204,15 @@ export class ContratosService {
           seguimiento_m10: { select: { periodo_contrato: true } },
           seguimiento_m40: { select: { fecha_inicio: true, fecha_fin: true, cantidad_meses: true } },
         },
-      }).then(async rows => calcularResumenContratos(await conditionsStore.attach(rows))) : undefined,
+      }).then(async rows => calcularResumenContratos(await conditionsStore.attach(rows), now)) : undefined,
     ]);
 
     return {
-      data: await conditionsStore.attach(data),
+      data: (await conditionsStore.attach(data)).map((row) => ({
+        ...row,
+        por_finalizar: row.estados_contratos?.nombre === 'Activo' &&
+          terminoEnVentana(terminoContractual(row), endingWindow),
+      })),
       ...(resumen ? { resumen } : {}),
       pagination: {
         page,
@@ -198,6 +221,10 @@ export class ContratosService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  history(id: string, user: UsuarioAutenticado) {
+    return new ContractHistory(this.prisma).get(id, user);
   }
 
   async findOne(id: string, usuario: UsuarioAutenticado) {
@@ -221,6 +248,9 @@ export class ContratosService {
   }
 
   async create(dto: CreateContratoDto, usuario: UsuarioAutenticado) {
+    if (Object.prototype.hasOwnProperty.call(dto, 'estado_contrato_id')) {
+      throw new BadRequestException('estado_contrato_id no se admite al crear; el estado inicial es Activo');
+    }
     const esAsesor = usuario?.roles?.nombre === 'asesor';
     if (!esAsesor && !ROLES_ADMINISTRATIVOS.includes(usuario?.roles?.nombre)) {
       throw new ForbiddenException(
@@ -242,15 +272,44 @@ export class ContratosService {
     }
     const asesorId = esAsesor ? usuario.id : dto.asesor_id!;
     await new ContractualConditionsStore(this.prisma).requireReady();
+    const { solicitud_id: requestId, ...input } = dto;
+    const fingerprint = requestId
+      ? createHash('sha256').update(JSON.stringify(Object.fromEntries(
+          Object.entries(input).sort(([left], [right]) => left.localeCompare(right)),
+        ))).digest('hex')
+      : null;
 
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          if (requestId) {
+            if (!await contractRequestReady(tx)) {
+              throw new ServiceUnavailableException('La recuperación de altas requiere instalar la migración de solicitudes');
+            }
+            await tx.$executeRaw(Prisma.sql`INSERT INTO solicitudes_alta_contrato (actor_id, solicitud_id, huella)
+              VALUES (${usuario.id}::uuid, ${requestId}::uuid, ${fingerprint})
+              ON CONFLICT (actor_id, solicitud_id) DO NOTHING`);
+            const [request] = await tx.$queryRaw<Array<{ huella: string; contrato_id: string | null }>>(
+              Prisma.sql`SELECT huella, contrato_id FROM solicitudes_alta_contrato
+                WHERE actor_id = ${usuario.id}::uuid AND solicitud_id = ${requestId}::uuid FOR UPDATE`,
+            );
+            if (request.huella !== fingerprint) {
+              throw new ConflictException('Esta solicitud ya está asociada a otros datos de contrato');
+            }
+            if (request.contrato_id) {
+              const contract = await tx.contratos.findFirst({
+                where: { id: request.contrato_id, ...(esAsesor ? { asesor_id: usuario.id } : {}) },
+                select: contratoSelect,
+              });
+              if (!contract) throw new NotFoundException('Contrato no encontrado');
+              return contract;
+            }
+          }
           // La pausa y el alta bloquean la misma fila hasta terminar su transacción.
           const clientes = await tx.$queryRaw<
-            Array<{ id: string; pausado: boolean }>
+            Array<{ id: string; pausado: boolean; asesor_id: string | null }>
           >(
-            Prisma.sql`SELECT "id", "pausado" FROM "clientes" WHERE "id" = ${dto.cliente_id}::uuid FOR UPDATE`,
+            Prisma.sql`SELECT "id", "pausado", "asesor_id" FROM "clientes" WHERE "id" = ${dto.cliente_id}::uuid FOR UPDATE`,
           );
           const cliente = clientes[0];
           const servicio = await tx.servicios.findUnique({
@@ -258,12 +317,15 @@ export class ContratosService {
             select: { id: true, codigo_folio: true },
           });
           const estado = await tx.estados_contratos.findUnique({
-            where: { id: dto.estado_contrato_id },
+            where: { nombre: 'Activo' },
             select: { id: true, nombre: true },
           });
 
           if (!cliente)
             throw new BadRequestException('El cliente indicado no existe');
+          if (esAsesor && cliente.asesor_id !== usuario.id) {
+            throw new NotFoundException('Cliente no encontrado');
+          }
           if (cliente.pausado) {
             throw new ConflictException('El cliente está pausado');
           }
@@ -281,35 +343,26 @@ export class ContratosService {
             );
           }
           if (!estado) {
+            throw new ConflictException('No está configurado el estado inicial Activo');
+          }
+
+          // Mismo orden que el bloqueo de cliente: primero cliente, después asesor.
+          // FOR SHARE protege la cuenta y su rol frente a cambios concurrentes.
+          await tx.$queryRaw(Prisma.sql`
+            SELECT u."id" FROM "usuarios" u JOIN "roles" r ON r."id" = u."rol_id"
+            WHERE u."id" = ${asesorId}::uuid FOR SHARE OF u, r
+          `);
+          const asesor = await tx.usuarios.findUnique({
+            where: { id: asesorId },
+            select: { id: true, activo: true, roles: { select: { nombre: true } } },
+          });
+          if (!asesor || !asesor.activo || asesor.roles.nombre !== 'asesor') {
             throw new BadRequestException(
-              'El estado contractual indicado no existe',
+              'El usuario indicado no existe, está inactivo o no tiene el rol de asesor',
             );
           }
 
-          if (!ESTADOS_NUEVOS_CONTRATOS.includes(estado.nombre)) {
-            throw new BadRequestException(
-              'Los nuevos contratos solo admiten Activo, Finalizado o Cancelado',
-            );
-          }
-
-          // El JWT procede de JwtStrategy, que ya consulta rol y cuenta activa.
-          // Para administradores, el asesor indicado se valida aquí contra Prisma.
-          if (!esAsesor) {
-            const asesor = await tx.usuarios.findUnique({
-              where: { id: asesorId },
-              select: {
-                id: true,
-                activo: true,
-                roles: { select: { nombre: true } },
-              },
-            });
-            if (!asesor || !asesor.activo || asesor.roles.nombre !== 'asesor') {
-              throw new BadRequestException(
-                'El usuario indicado no existe, está inactivo o no tiene el rol de asesor',
-              );
-            }
-          }
-
+          await this.ensureCustomerCanContract(tx, dto.cliente_id);
           const agreed = contractualConditions(dto, servicio.codigo_folio);
           const [momento] = await tx.$queryRaw<
             Array<{ instante: Date; anio: number }>
@@ -339,7 +392,7 @@ export class ContratosService {
           }
           const prefijo =
             servicio.codigo_folio === 'APD' ? '' : servicio.codigo_folio;
-          const folio = `${prefijo}${momento.anio}${reserva.ultimo.toString().padStart(5, '0')}`;
+          const folio = `${prefijo}${momento.anio}${reserva.ultimo.toString().padStart(6, '0')}`;
           if (folio.length > 50) {
             throw new ConflictException(
               'El consecutivo supera la longitud del folio contractual',
@@ -378,7 +431,7 @@ export class ContratosService {
               asesor_id: asesorId,
               folio,
               fecha_contrato: dto.fecha_contrato,
-              estado_contrato_id: dto.estado_contrato_id,
+              estado_contrato_id: estado.id,
               cantidad_pagos: dto.cantidad_pagos,
               observaciones: dto.observaciones,
               creado_en: momento.instante,
@@ -388,13 +441,83 @@ export class ContratosService {
             select: contratoSelect,
           });
           await new ContractualConditionsStore(this.prisma).persist(tx, created.id, agreed);
+          if (requestId) {
+            await tx.$executeRaw(Prisma.sql`UPDATE solicitudes_alta_contrato SET contrato_id = ${created.id}::uuid
+              WHERE actor_id = ${usuario.id}::uuid AND solicitud_id = ${requestId}::uuid`);
+          }
           return { ...created, ...agreed };
         },
-        { maxWait: 10_000, timeout: 20_000 },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 10_000, timeout: 20_000 },
       );
     } catch (error) {
       this.handlePrismaError(error);
     }
+  }
+
+  // Called after locking the client. At READ COMMITTED a waiting application
+  // observes the contract committed by the previous holder of that lock.
+  private async ensureCustomerCanContract(tx: Prisma.TransactionClient, cliente_id: string) {
+    const previous = await tx.contratos.findMany({
+      where: { cliente_id },
+      select: { estados_contratos: { select: { nombre: true } } },
+    });
+    if (!previous.length) return;
+    if (previous.some(row => row.estados_contratos.nombre === 'Activo')) {
+      throw new ConflictException({ codigo: 'CLIENTE_CON_CONTRATO_ACTIVO',
+        message: 'Este cliente ya tiene un contrato activo. Debe finalizarlo o cancelarlo antes de contratar otro servicio.' });
+    }
+    if (previous.some(row => !['Finalizado', 'Cancelado'].includes(row.estados_contratos.nombre))) {
+      throw new ConflictException({ codigo: 'CONTRATO_ANTERIOR_SIN_CIERRE',
+        message: 'Este cliente tiene un contrato anterior sin finalizar o cancelar.' });
+    }
+    const where = { contratos: { cliente_id } };
+    const [obligaciones, pagos] = await Promise.all([
+      tx.pagos_programados.findMany({ where, select: {
+        monto_esperado: true, fecha_vencimiento: true,
+        estados_pago_programado: { select: { nombre: true } },
+        pagos: { select: { monto: true, estados_pago: { select: { nombre: true } } } },
+      } }),
+      tx.pagos.findMany({ where, select: { estados_pago: { select: { nombre: true } } } }),
+    ]);
+    if (!contractStateFinancialPolicy({ obligaciones, pagos }).permitido) {
+      throw new ConflictException({ codigo: 'CONTRATO_ANTERIOR_CON_PENDIENTES',
+        message: 'Resuelve las obligaciones, saldos sin confirmar o pagos en revisión de los contratos anteriores antes de registrar otro servicio.' });
+    }
+  }
+
+  followup(id: string, user: ContractActor) { return new ContractFollowup(this.prisma).get(id,user); }
+  updateFollowup(id: string, dto: UpdateSeguimientoContratoDto, user: ContractActor) { return new ContractFollowup(this.prisma).update(id,dto,user); }
+  apdModalities(user: ContractActor) { return new ContractApdModalities(this.prisma).list(user); }
+  createApdModality(dto: CreateApdModalityDto, user: ContractActor) { return new ContractApdModalities(this.prisma).create(dto,user); }
+  updateApdModality(id: number, dto: UpdateApdModalityDto, user: ContractActor) { return new ContractApdModalities(this.prisma).update(id,dto,user); }
+  providers(user: ContractActor) { return new ContractProviders(this.prisma).list(user); }
+  createProvider(dto: CreateProveedorApdDto, user: ContractActor) { return new ContractProviders(this.prisma).create(dto,user); }
+  updateProvider(id: number, dto: UpdateProveedorApdDto, user: ContractActor) { return new ContractProviders(this.prisma).update(id,dto,user); }
+
+  correctionOptions(id: string, user: UsuarioAutenticado) {
+    return new ContractCorrection(this.prisma).options(id, user);
+  }
+
+  async correctConditions(
+    id: string,
+    dto: CorrectCondicionesContratoDto,
+    user: UsuarioAutenticado,
+  ) {
+    const correction = new ContractCorrection(this.prisma);
+    await correction.correct(id, dto, user);
+    return {
+      ...await this.findOne(id, user),
+      correccion: await correction.options(id, user),
+    };
+  }
+
+  stateOptions(id: string, user: UsuarioAutenticado) {
+    return new ContractStateTransition(this.prisma).options(id, user);
+  }
+
+  async changeState(id: string, dto: ChangeEstadoContratoDto, user: UsuarioAutenticado) {
+    await new ContractStateTransition(this.prisma).change(id, dto, user);
+    return this.findOne(id, user);
   }
 
   async update(

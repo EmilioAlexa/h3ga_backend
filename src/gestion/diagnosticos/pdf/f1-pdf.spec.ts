@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
-import { textoDePdf, textosPorPagina } from '../../../../test/texto-de-pdf';
+import { textoDePdf, textosPorPaginaEnLote } from '../../../../test/texto-de-pdf';
 import { cargarDatosF1, DatosF1, faltantesF1, plano } from './f1-datos';
 import { dibujarF1 } from './f1-dibujo';
 import { F1PdfService, nombreArchivoF1, SIN_DIAGNOSTICO } from './f1-pdf.service';
@@ -153,16 +153,26 @@ describe('dibujarF1', () => {
     });
 
     it('en cualquier posición: el aviso de privacidad y las firmas van en la misma página y el comparativo no se parte', async () => {
+      const pdfs: Buffer[] = [];
       for (let i = 0; i <= 44; i++) {
-        const paginas = await textosPorPagina(await dibujarF1(mas(i)));
+        const pdf = await dibujarF1(mas(i));
+        expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+        pdfs.push(pdf);
+      }
+      const documentos = await textosPorPaginaEnLote(pdfs);
+      expect(documentos).toHaveLength(pdfs.length);
+      for (const paginas of documentos) {
         const de = (s: string) => paginas.findIndex((p) => norm(p).includes(s));
         const firmas = de('Firma del cliente');
+        const comparativo = de('Comparativo de escenarios');
+        expect(firmas).toBeGreaterThanOrEqual(0);
+        expect(comparativo).toBeGreaterThanOrEqual(0);
         expect(de('Firma del asesor')).toBe(firmas);
         expect(de('LFPDPPP')).toBe(firmas);
         expect(norm(paginas[firmas])).not.toMatch(/^\s*Firma/);
-        expect(de('Beneficio acumulado a 15 años')).toBe(de('Comparativo de escenarios'));
-        expect(de('Inversión total ÷ incremento')).toBe(de('Comparativo de escenarios'));
-        expect(de('Conclusión financiera')).toBe(de('Comparativo de escenarios'));
+        expect(de('Beneficio acumulado a 15 años')).toBe(comparativo);
+        expect(de('Inversión total ÷ incremento')).toBe(comparativo);
+        expect(de('Conclusión financiera')).toBe(comparativo);
       }
     });
   });

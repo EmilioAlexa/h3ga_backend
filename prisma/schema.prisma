@@ -131,6 +131,9 @@ model dispersiones_comision {
 }
 
 model contratos {
+  solicitudes_alta_contrato solicitudes_alta_contrato?
+  historial_correcciones_contrato historial_correcciones_contrato[]
+  historial_estados_contrato historial_estados_contrato[]
   monto_total_pactado     Decimal?  @db.Decimal(18, 2)
   fecha_termino_estimada  DateTime? @db.Date
   plazo_indefinido        Boolean?
@@ -247,6 +250,8 @@ model historial_estados_comisiones {
 }
 
 model estados_contratos {
+  historial_contrato_anterior historial_estados_contrato[] @relation("historial_contrato_anterior")
+  historial_contrato_nuevo historial_estados_contrato[] @relation("historial_contrato_nuevo")
   id          Int         @id @default(autoincrement()) @db.SmallInt
   nombre      String      @unique @db.VarChar(50)
   descripcion String?
@@ -295,6 +300,7 @@ model cortes_pagos_reservados {
 }
 
 model estados_pago {
+  retiros_evidencias_pago retiros_evidencias_pago[]
   id                                                                             Int                      @id @default(autoincrement()) @db.SmallInt
   nombre                                                                         String                   @unique @db.VarChar(50)
   orden                                                                          Int                      @db.SmallInt
@@ -320,6 +326,9 @@ model estados_prenomina {
 }
 
 model evidencias_pago {
+  retiro_manual_id String? @unique @db.Uuid
+  retiro_manual retiros_evidencias_pago? @relation("retiro_evidencia_vigencia", fields: [retiro_manual_id], references: [evidencia_id], onDelete: NoAction, onUpdate: NoAction)
+  evento_retiro retiros_evidencias_pago? @relation("retiro_evidencia_origen")
   id                        String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   pago_id                   String                @db.Uuid
   tipo_evidencia_id         Int?                  @db.SmallInt
@@ -617,6 +626,11 @@ model tipos_venta {
 }
 
 model usuarios {
+  retiros_documentos_contrato retiros_documentos_contrato[]
+  retiros_evidencias_pago retiros_evidencias_pago[]
+  solicitudes_alta_contrato solicitudes_alta_contrato[]
+  historial_correcciones_contrato historial_correcciones_contrato[] @relation("correccion_contrato_actor")
+  historial_estados_contrato historial_estados_contrato[] @relation("historial_contrato_actor")
   documentos_contrato documentos_contrato[]
   seguimientos_modalidad_creados modalidades_seguimiento[] @relation("modalidad_seguimiento_creador")
   seguimientos_modalidad_actualizados modalidades_seguimiento[] @relation("modalidad_seguimiento_editor")
@@ -1899,6 +1913,9 @@ model cliente_auxiliares {
 }
 
 model documentos_contrato {
+  auxiliar documentos_contrato_auxiliares?
+  retiro retiros_documentos_contrato? @relation("retiro_documento_origen")
+  sustituye retiros_documentos_contrato? @relation("retiro_documento_sustituto")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   contrato_id String @db.Uuid
   subido_por String @db.Uuid
@@ -1913,4 +1930,114 @@ model documentos_contrato {
   usuarios usuarios @relation(fields:[subido_por], references:[id], onDelete:Restrict, onUpdate:NoAction)
   @@unique([contrato_id, solicitud_id], map:"uq_documentos_contrato_solicitud")
   @@index([contrato_id, creado_en, id], map:"ix_documentos_contrato_fecha")
+}
+
+// Auditoría contractual propuesta. No habilitar transiciones sin la migración aplicada.
+model historial_estados_contrato {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contrato_id        String   @db.Uuid
+  estado_anterior_id Int      @db.SmallInt
+  estado_nuevo_id    Int      @db.SmallInt
+  cambiado_por       String   @db.Uuid
+  fecha_cambio       DateTime @default(now()) @db.Timestamptz(6)
+  motivo             String?  @db.VarChar(1000)
+  solicitud_id       String   @db.Uuid
+  contratos          contratos @relation(fields: [contrato_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato")
+  estado_anterior    estados_contratos @relation("historial_contrato_anterior", fields: [estado_anterior_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato_estado_anterior")
+  estado_nuevo       estados_contratos @relation("historial_contrato_nuevo", fields: [estado_nuevo_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato_estado_nuevo")
+  usuarios           usuarios @relation("historial_contrato_actor", fields: [cambiado_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historial_contrato_usuario")
+
+  @@unique([contrato_id, solicitud_id], map: "uq_historial_contrato_solicitud")
+  @@index([contrato_id, fecha_cambio], map: "ix_historial_contrato_fecha")
+}
+
+// Propuesta independiente de la auditoría de estados; no ejecutar automáticamente.
+model historial_correcciones_contrato {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ contrato_id String @db.Uuid
+ cambiado_por String @db.Uuid
+ fecha_cambio DateTime @default(now()) @db.Timestamptz(6)
+ motivo String @db.VarChar(1000)
+ solicitud_id String @db.Uuid
+ version_anterior String @db.Char(64)
+ huella_solicitud String @db.Char(64)
+ cambios Json @db.JsonB
+ contratos contratos @relation(fields:[contrato_id],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"fk_correccion_contrato")
+ usuarios usuarios @relation("correccion_contrato_actor",fields:[cambiado_por],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"fk_correccion_contrato_actor")
+ @@unique([contrato_id,solicitud_id],map:"uq_correccion_contrato_solicitud")
+ @@index([contrato_id,fecha_cambio],map:"ix_correccion_contrato_fecha")
+}
+
+// Bitácora independiente: identificadores históricos sin FK hacia entidades operativas.
+model historial_receptores_dispersion {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  receptor_id String   @db.Uuid
+  concepto_id Int      @db.SmallInt
+  operacion   String   @db.VarChar(16)
+  actor_id    String   @db.Uuid
+  fecha       DateTime @default(now()) @db.Timestamptz(6)
+  motivo      String?  @db.VarChar(1000)
+  anterior    Json     @db.JsonB
+  posterior   Json     @db.JsonB
+
+  @@index([receptor_id, fecha], map: "ix_historial_receptores_fecha")
+}
+
+
+model documentos_contrato_auxiliares {
+  documento_id String @id @db.Uuid
+  documento    documentos_contrato @relation(fields: [documento_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model retiros_documentos_contrato {
+  documento_id String @id @db.Uuid
+  actor_id     String @db.Uuid
+  fecha        DateTime @default(now()) @db.Timestamptz(6)
+  motivo       String @db.VarChar(1000)
+  sustituto_id String? @unique @db.Uuid
+  documento    documentos_contrato @relation("retiro_documento_origen", fields: [documento_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sustituto    documentos_contrato? @relation("retiro_documento_sustituto", fields: [sustituto_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actor        usuarios @relation(fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model retiros_evidencias_pago {
+  evidencia_id   String @id @db.Uuid
+  actor_id       String @db.Uuid
+  estado_pago_id Int @db.SmallInt
+  fecha          DateTime @default(now()) @db.Timestamptz(6)
+  motivo         String @db.VarChar(1000)
+  evidencia      evidencias_pago @relation("retiro_evidencia_origen", fields: [evidencia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  evidencia_actualizada evidencias_pago? @relation("retiro_evidencia_vigencia")
+  actor          usuarios @relation(fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estado_pago    estados_pago @relation(fields: [estado_pago_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model solicitudes_alta_contrato {
+  actor_id     String @db.Uuid
+  solicitud_id String @db.Uuid
+  huella       String @db.VarChar(64)
+  contrato_id  String? @unique @db.Uuid
+  creado_en    DateTime @default(now()) @db.Timestamptz(6)
+  actor        usuarios @relation(fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  contrato     contratos? @relation(fields: [contrato_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@id([actor_id, solicitud_id])
+}
+
+model eliminaciones_archivos_finanzas {
+  tipo            String    @db.VarChar(12)
+  archivo_id      String    @db.Uuid
+  expediente_id   String    @db.Uuid
+  actor_id        String    @db.Uuid
+  nombre          String?
+  motivo          String    @db.VarChar(1000)
+  solicitado_en   DateTime  @default(now()) @db.Timestamptz(6)
+  eliminado_en    DateTime? @db.Timestamptz(6)
+  clave_privada   String?
+  ambito_storage  String?   @db.VarChar(64)
+  intentos        Int       @default(0)
+  ultimo_fallo_en DateTime? @db.Timestamptz(6)
+  ultimo_error    String?   @db.VarChar(32)
+
+  @@id([tipo, archivo_id])
+  @@index([tipo, expediente_id], map: "ix_eliminaciones_archivos_expediente")
 }
