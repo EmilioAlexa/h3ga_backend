@@ -31,7 +31,7 @@ export class DocumentosRevisarService {
 
     return this.prisma.$transaction(async (tx) => {
       // Bloquea el documento para serializar revisiones concurrentes del mismo registro.
-      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d WHERE d.id = ${documentoId}::uuid AND d.cliente_id = ${cliente.id}::uuid FOR UPDATE`;
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT d.id FROM documentos_clientes d WHERE d.id = ${documentoId}::uuid AND d.cliente_id = ${cliente.id}::uuid AND d.eliminado_en IS NULL FOR UPDATE`;
       if (!rows.length) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
       const doc = await tx.documentos_clientes.findUnique({
         where: { id: documentoId },

@@ -142,7 +142,7 @@ describe('DocumentosSubirService', () => {
     expect(acumula.tx.documentos_clientes.deleteMany).not.toHaveBeenCalled();
     const unico = montar({ tipo: { id: 2, nombre: 'CURP actualizada' }, vigentes: [vigente({ id: 'a', archivo_path: 'a.pdf' }), vigente({ id: 'b', archivo_path: 'b.pdf', estatus: null })] });
     await unico.service.subir(u, CLIENTE, dto(2), archivo());
-    expect(unico.tx.documentos_clientes.findMany.mock.calls[0][0].where).toEqual({ cliente_id: CLIENTE, tipo_documento_id: 2, etapa_tramite_id: null });
+    expect(unico.tx.documentos_clientes.findMany.mock.calls[0][0].where).toEqual({ cliente_id: CLIENTE, tipo_documento_id: 2, etapa_tramite_id: null, eliminado_en: null });
     expect(unico.tx.documentos_clientes.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['a', 'b'] } } });
     expect(unico.storage.remove.mock.calls.map((c) => c[0]).sort()).toEqual(['a.pdf', 'b.pdf']);
   });

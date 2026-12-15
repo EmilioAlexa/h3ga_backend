@@ -644,6 +644,7 @@ model usuarios {
   detalle_prenomina                                                                 detalle_prenomina[]
   diagnostico_especializado                                                         diagnostico_especializado[]
   documentos_clientes                                                               documentos_clientes[]
+  documentos_clientes_eliminados                                                    documentos_clientes[] @relation("documentos_clientes_eliminado_por")
   envios_documento                                                                  envios_documento[]                   @relation("envios_documento_creado_por")
   envios_documento_eliminados                                                       envios_documento[]                   @relation("envios_documento_eliminado_por")
   esquemas_dispersion                                                               esquemas_dispersion[]
@@ -912,10 +913,13 @@ model documentos_clientes {
   numero_referencia                  String?
   fecha_carga                        DateTime                               @default(now()) @db.Timestamptz(6)
   subido_por                         String?                                @db.Uuid
+  eliminado_en                       DateTime?                              @db.Timestamptz(6)
+  eliminado_por                      String?                                @db.Uuid
   observaciones                      String?
   clientes                           clientes                               @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_cliente")
   tipo_documento                     tipo_documento                         @relation(fields: [tipo_documento_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_tipo")
   usuarios                           usuarios?                              @relation(fields: [subido_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_usuario")
+  usuario_eliminador                 usuarios?                              @relation("documentos_clientes_eliminado_por", fields: [eliminado_por], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_documentos_clientes_eliminado_por")
   envios_documento                   envios_documento[]
   etapa_tramite_id                   String?                                @db.Uuid
   etapa_tramite                      etapas_tramite?                        @relation(fields: [etapa_tramite_id], references: [id])

@@ -56,7 +56,7 @@ export class DocumentosClienteService {
   async listar(usuario: UsuarioClientes, clienteId: string): Promise<DocumentoClienteRespuesta[]> {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     const filas = await this.prisma.documentos_clientes.findMany({
-      where: { cliente_id: cliente.id },
+      where: { cliente_id: cliente.id, eliminado_en: null },
       select: SELECT_PUBLICO,
       orderBy: [{ fecha_carga: 'asc' }, { id: 'asc' }],
     });
@@ -66,7 +66,7 @@ export class DocumentosClienteService {
   // El documento debe ser de ESE cliente (404 si es de otro).
   async obtener(usuario: UsuarioClientes, clienteId: string, documentoId: string): Promise<DocumentoClienteRespuesta> {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
-    const fila = await this.prisma.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: cliente.id }, select: SELECT_PUBLICO });
+    const fila = await this.prisma.documentos_clientes.findFirst({ where: { id: documentoId, cliente_id: cliente.id, eliminado_en: null }, select: SELECT_PUBLICO });
     if (!fila) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
     return aRespuesta(fila);
   }
@@ -76,7 +76,7 @@ export class DocumentosClienteService {
   async descargar(usuario: UsuarioClientes, clienteId: string, documentoId: string) {
     const cliente = await clienteAccesible(this.prisma, usuario, clienteId);
     const fila = await this.prisma.documentos_clientes.findFirst({
-      where: { id: documentoId, cliente_id: cliente.id },
+      where: { id: documentoId, cliente_id: cliente.id, eliminado_en: null },
       select: { archivo_path: true, nombre_archivo_original: true, mime_type: true },
     });
     if (!fila) throw new NotFoundException(DOCUMENTO_NO_ENCONTRADO);
