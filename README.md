@@ -135,6 +135,13 @@ Los archivos de `gestion/documental` se guardan con el almacenamiento que indiqu
 
 La clave de cada archivo es `<uuid>.<ext>` en los dos casos, así que un archivo guardado en disco se puede copiar tal cual al bucket (con el prefijo) para migrar. Este almacenamiento es independiente del de evidencias y contratos de Finanzas (`STORAGE_PROVIDER` y `CONTRACT_STORAGE_PROVIDER`), que no cambia. Las credenciales no se escriben en los registros ni en las respuestas; los fallos del almacenamiento responden 503 "El almacenamiento de documentos no está disponible.".
 
+Despliegue en App Platform (borrador)
+- `.do/app.yaml` es un **borrador sin validar**: se valida en el primer despliegue. Sin secretos; los valores `SECRET_PLACEHOLDER` y `<...>` se completan en el panel de DigitalOcean.
+- `pnpm run build:app-platform` genera el cliente de Prisma y compila (`prisma generate && nest build`). `prisma generate` lee `DATABASE_URL`, así que debe estar disponible en el build.
+- `pnpm run migrate:deploy` (`prisma migrate deploy`) corre en el job `PRE_DEPLOY`. `SHADOW_DATABASE_URL` es opcional: solo la usan `migrate dev` y `migrate diff`.
+- La app cierra de forma ordenada con SIGTERM (`enableShutdownHooks`).
+- **Recuperación de contraseña:** `RESET_CODE_SECRET` y `SMTP_*` no se validan al arrancar. Si faltan, la app arranca, pero `POST /api/auth/forgot-password` (para un usuario activo) y el restablecimiento devuelven 500. Se configuran cuando exista el correo de la empresa.
+
 Documentación API (Swagger)
 Swagger está deshabilitado por defecto. Para habilitarlo en un entorno autorizado, configura `SWAGGER_ENABLED=true` en el archivo `.env` y ejecuta `pnpm run start:dev`.
 
