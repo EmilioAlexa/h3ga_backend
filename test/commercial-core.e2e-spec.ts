@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { ContadorFolio, exigirBaseDePruebas, instantaneaContadores, restaurarContadores } from './guarda-base-pruebas';
 
 const runId = randomUUID().replaceAll('-', '').slice(0, 12);
 const runPrefix = `I3E2E-${runId}`;
@@ -28,6 +29,7 @@ describe('I3 con PostgreSQL local aislado', () => {
   const createdUserIds: string[] = [];
   const createdClientIds: string[] = [];
   const createdContractIds: string[] = [];
+  let contadoresAntes: ContadorFolio[] | undefined;
   let serial = 0;
 
   const server = () => app.getHttpServer();
@@ -110,6 +112,7 @@ describe('I3 con PostgreSQL local aislado', () => {
   });
 
   beforeAll(async () => {
+    exigirBaseDePruebas(); // esta suite escribe contadores y contratos: solo corre en bases "test" o "e2e"
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
       .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 60_000, isBlocked: false, timeToBlockExpire: 0 }) })
@@ -124,16 +127,13 @@ describe('I3 con PostgreSQL local aislado', () => {
     jwt = app.get(JwtService);
     // Ninguna escritura ocurre antes de verificar la conexión real de Nest y pg.
     await assertDatabaseIdentity();
+    contadoresAntes = await instantaneaContadores(prisma); // para deshacer solo lo que esta suite cree o modifique
 
     const ready = await prisma.$queryRaw<Array<{ ready: boolean }>>`
       SELECT to_regclass('public.folios_contrato_contadores') IS NOT NULL
         AND EXISTS (SELECT 1 FROM information_schema.columns
                     WHERE table_schema = 'public' AND table_name = 'servicios' AND column_name = 'codigo_folio') AS ready`;
     if (!ready[0]?.ready) throw new Error('La migracion I3 de folios no esta aplicada a la base de pruebas');
-    const existingMappings = await prisma.servicios.count({
-      where: { codigo_folio: { in: ['APD', 'M10', 'M40', 'M40R'] } },
-    });
-    if (existingMappings) throw new Error('La suite I3 requiere que los codigos de servicio de prueba no esten asignados');
     currentYear = (await prisma.$queryRaw<Array<{ anio: number }>>`
       SELECT EXTRACT(YEAR FROM clock_timestamp() AT TIME ZONE 'America/Cancun')::int AS anio`)[0].anio;
 
@@ -145,11 +145,13 @@ describe('I3 con PostgreSQL local aislado', () => {
     advisorId = await createUser(advisorRole, 'asesor');
 
     for (const code of ['APD', 'M10', 'M40', 'M40R'] as const) {
-      const created = await prisma.servicios.create({
+      // La semilla de Finanzas ya instala los cuatro servicios; solo se crea (y luego se borra) el que falte.
+      const existing = await prisma.servicios.findUnique({ where: { codigo_folio: code } });
+      const created = existing ?? await prisma.servicios.create({
         data: { nombre: `${runPrefix} ${code}`, codigo_folio: code, activo: true },
       });
       serviceIds[code] = created.id;
-      createdServiceIds.push(created.id);
+      if (!existing) createdServiceIds.push(created.id);
     }
     serviceId = serviceIds.APD;
     const state = await prisma.estados_contratos.findFirst({ orderBy: { id: 'asc' } });
@@ -178,8 +180,9 @@ describe('I3 con PostgreSQL local aislado', () => {
       if (prisma && createdUserIds.length) {
         await prisma.usuarios.deleteMany({ where: { id: { in: createdUserIds } } });
       }
+      // Contadores: se borran o restauran solo las filas que difieren de la instantánea inicial (nunca por servicio ni por año).
+      if (prisma && contadoresAntes) await restaurarContadores(prisma, contadoresAntes);
       if (prisma && createdServiceIds.length) {
-        await prisma.folios_contrato_contadores.deleteMany({ where: { servicio_id: { in: createdServiceIds } } });
         await prisma.servicios.deleteMany({ where: { id: { in: createdServiceIds } } });
       }
       if (prisma && createdStateIds.length) {
