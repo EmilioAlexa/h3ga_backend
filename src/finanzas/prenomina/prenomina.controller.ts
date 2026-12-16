@@ -52,7 +52,7 @@ export class PrenominasController {
   @ApiOperation({ summary: 'Previsualizar comisiones personales del corte para prenómina' })
   @ApiOkResponse({ description: 'Movimientos elegibles agrupados por concepto y receptor; Referidor se distingue por receptor_cliente_id aunque dos clientes tengan el mismo nombre.' })
   @ApiNotFoundResponse({ description: 'No se encontró el corte.' })
-  @ApiConflictResponse({ description: 'El corte ya cuenta con una prenómina.' })
+  @ApiConflictResponse({ description: 'El corte tiene una comisión sin receptor identificable.' })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({ description: 'Solo administración puede revisar prenómina.' })
   preview(@Param('corteId', ParseUUIDPipe) corteId: string, @CurrentUser() user: AuthUser) {

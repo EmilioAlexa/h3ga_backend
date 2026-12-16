@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
-import { IMSS_MODALITIES } from '../comisiones/comisiones.service';
 import { ChangeEstadoCorteDto } from './dto/change-estado-corte.dto';
 import { CreateCorteFinancieroDto } from './dto/create-corte-financiero.dto';
 import { QueryCortesFinancierosDto } from './dto/query-cortes-financieros.dto';
@@ -26,6 +25,7 @@ const ESTADO_ABIERTO = 'Abierto';
 const ESTADO_CERRADO = 'Cerrado';
 const ESTADO_CANCELADO = 'Cancelado';
 const ESTADO_PAGO_VALIDADO = 'Validado';
+const ESTADO_COMISION_DISPERSADA = 'Dispersada';
 
 const corteListSelect = {
   id: true,
@@ -227,9 +227,21 @@ export class CortesFinancierosService {
       });
       return this.findOne(cutId, user);
     } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const target = error.meta?.target;
+        const uniqueTarget = Array.isArray(target) ? target.join('.') : String(target ?? '');
+        if (/periodo_inicio|cortes_periodos_reservados_pkey/i.test(uniqueTarget)) {
+          throw new ConflictException(
+            'Ya existe un corte no cancelado para el período seleccionado. Consulta el corte existente desde el listado.',
+          );
+        }
+        throw new ConflictException(
+          'No se pudo crear el corte por un conflicto concurrente de datos. Actualiza el listado y consulta si el registro ya existe.',
+        );
+      }
       this.handleWriteError(
         error,
-        'El periodo ya tiene un corte no cancelado.',
+        'No se pudo crear el corte. Actualiza el listado e inténtalo de nuevo.',
       );
     }
   }
@@ -261,6 +273,10 @@ export class CortesFinancierosService {
     const included: typeof payments = [];
     const excluded: Array<{ pago: (typeof payments)[number]; motivo: string }> =
       [];
+    const distributionBlocks: Array<{
+      pago: (typeof payments)[number];
+      motivo: string;
+    }> = [];
     for (const payment of payments) {
       const reservation = reservedByPayment.get(payment.id);
       if (reservation && reservation !== id) {
@@ -273,11 +289,15 @@ export class CortesFinancierosService {
           pago: payment,
           motivo: `Estado de pago no elegible: ${payment.estados_pago?.nombre ?? 'sin estado'}.`,
         });
-      } else if (IMSS_MODALITIES.includes(payment.contratos?.servicios?.codigo_folio ?? '') &&
-          payment.comisiones.length === 0) {
-        excluded.push({ pago: payment, motivo: 'El pago está Validado y su distribución está pendiente de configurar.' });
       } else {
-        included.push(payment);
+        const block = this.distributionBlock(payment);
+        if (block) {
+          const row = { pago: payment, motivo: block.reason };
+          excluded.push(row);
+          distributionBlocks.push(row);
+        } else {
+          included.push(payment);
+        }
       }
     }
     const amountIncluded = included.reduce(
@@ -306,6 +326,10 @@ export class CortesFinancierosService {
         total_referencial: amountExcluded.toFixed(2),
         pagos: excluded,
       },
+      puede_generar: distributionBlocks.length === 0,
+      bloqueo_generacion: distributionBlocks.length
+        ? `No se puede generar el corte todavía. ${distributionBlocks.length} pago(s) Validados aún requieren configurar o confirmar su distribución. Revisa las dispersiones de esos pagos antes de continuar.`
+        : null,
       comisiones_relacionadas: {
         cantidad: commissions.length,
         total_comisiones: commissions
@@ -328,6 +352,9 @@ export class CortesFinancierosService {
     this.ensureAdmin(user);
     try {
       await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public.cortes_financieros WHERE id = ${id}::uuid FOR UPDATE`,
+        );
         const cut = await this.getCut(id, tx);
         if (cut.estados_corte.nombre !== ESTADO_PREPARACION) {
           throw new ConflictException(
@@ -336,17 +363,27 @@ export class CortesFinancierosService {
         }
         const period = this.periodFromCut(cut);
         const openState = await this.getState(tx, ESTADO_ABIERTO);
+        const lockedPayments = await tx.$queryRaw<Array<{ id: string }>>(
+          Prisma.sql`SELECT p.id FROM public.pagos p
+            JOIN public.estados_pago ep ON ep.id = p.estado_pago_id
+            WHERE p.fecha_pago >= ${period.start} AND p.fecha_pago < ${period.endExclusive}
+              AND ep.nombre = ${ESTADO_PAGO_VALIDADO}
+            ORDER BY p.id FOR UPDATE OF p`,
+        );
+        const paymentIds = lockedPayments.map((payment) => payment.id);
+        if (paymentIds.length) {
+          await tx.$queryRaw(
+            Prisma.sql`SELECT c.id FROM public.comisiones c
+              WHERE c.pago_id IN (${Prisma.join(paymentIds.map((paymentId) => Prisma.sql`${paymentId}::uuid`))})
+              ORDER BY c.pago_id, c.id FOR UPDATE OF c`,
+          );
+        }
         const payments = await tx.pagos.findMany({
           where: {
             fecha_pago: { gte: period.start, lt: period.endExclusive },
             estados_pago: { is: { nombre: ESTADO_PAGO_VALIDADO } },
-            OR: [
-              { contratos: { servicios: { codigo_folio: null } } },
-              { contratos: { servicios: { codigo_folio: { notIn: IMSS_MODALITIES } } } },
-              { comisiones: { some: {} } },
-            ],
           },
-          select: { id: true, monto: true },
+          select: paymentSelect,
           orderBy: { id: 'asc' },
         });
         const previousReservations = payments.length
@@ -362,6 +399,22 @@ export class CortesFinancierosService {
           throw new ConflictException(
             'Uno o más pagos ya están reservados por un corte no cancelado. Vuelve a consultar la preparación.',
           );
+        }
+        const blocked = payments
+          .map((payment) => ({ payment, block: this.distributionBlock(payment) }))
+          .filter((row) => row.block !== null);
+        if (blocked.length) {
+          throw new ConflictException({
+            message: `No se puede generar el corte todavía. ${blocked.length} pago(s) Validados aún requieren configurar o confirmar su distribución. Revisa las dispersiones de esos pagos antes de continuar.`,
+            pagos: blocked.map(({ payment, block }) => ({
+              pago_id: payment.id,
+              folio_contrato: payment.contratos?.folio ?? null,
+              fecha_pago: payment.fecha_pago,
+              cantidad_comisiones_pendientes: block!.count,
+              monto_pendiente: block!.amount.toFixed(2),
+              motivo: block!.reason,
+            })),
+          });
         }
         if (payments.length) {
           await tx.cortes_pagos_reservados.createMany({
@@ -405,6 +458,33 @@ export class CortesFinancierosService {
         'No fue posible generar los detalles porque el periodo o algún pago ya está reservado.',
       );
     }
+  }
+
+  private distributionBlock(
+    payment: Prisma.pagosGetPayload<{ select: typeof paymentSelect }>,
+  ): { count: number; amount: Prisma.Decimal; reason: string } | null {
+    if (payment.comisiones.length === 0) {
+      return {
+        count: 0,
+        amount: new Prisma.Decimal(0),
+        reason:
+          'El pago no tiene una distribución de comisiones configurada. Configúrala y confirma sus comisiones antes de generar el corte.',
+      };
+    }
+    const pending = payment.comisiones.filter(
+      (commission) =>
+        commission.estados_comisiones?.nombre !== ESTADO_COMISION_DISPERSADA,
+    );
+    if (pending.length === 0) return null;
+    const amount = pending.reduce(
+      (sum, commission) => sum.plus(commission.monto_comision),
+      new Prisma.Decimal(0),
+    );
+    return {
+      count: pending.length,
+      amount,
+      reason: `Distribución pendiente de confirmar: ${pending.length} comisión(es) por $${amount.toFixed(2)}. Confirma esas dispersiones antes de generar el corte.`,
+    };
   }
 
   async close(id: string, dto: ChangeEstadoCorteDto, user: UsuarioAutenticado) {

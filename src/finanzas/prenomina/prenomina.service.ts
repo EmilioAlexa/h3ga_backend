@@ -12,6 +12,14 @@ import { QueryPrenominasDto } from './dto/query-prenominas.dto';
 
 type AuthUser = { id: string; activo: boolean; roles: { nombre: string } };
 const ADMIN = ['administrador', 'administrador financiero'];
+const personNameSelect = { nombre: true, apellido_paterno: true, apellido_materno: true } as const;
+const eligibleConcept = {
+  incluye_en_prenomina: true,
+  es_remanente: false,
+  tipo_destino: { in: ['usuario', 'externo'] },
+  nombre: { not: 'IMSS' },
+} satisfies Prisma.conceptos_dispersionWhereInput;
+
 const commissionSelect = {
   id: true,
   pago_id: true,
@@ -26,6 +34,7 @@ const commissionSelect = {
   receptor_dispersion_id: true,
   receptor_cliente_id: true,
   detalle_prenomina_id: true,
+  clientes_receptor: { select: personNameSelect },
   usuarios: {
     select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true },
   },
@@ -129,6 +138,7 @@ export class PrenominasService {
               conceptos_dispersion: true,
               usuarios: { select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true } },
               receptores_dispersion: true,
+              clientes_receptor: { select: personNameSelect },
               _count: { select: { comisiones: true } },
             },
           },
@@ -154,6 +164,7 @@ export class PrenominasService {
             conceptos_dispersion: true,
             usuarios: { select: { id: true, nombre: true, apellido_paterno: true, apellido_materno: true } },
             receptores_dispersion: true,
+            clientes_receptor: { select: personNameSelect },
             comisiones: { select: commissionSelect, orderBy: { fecha_calculo: 'asc' } },
           },
         },
@@ -171,41 +182,51 @@ export class PrenominasService {
     });
     if (!cut) throw new NotFoundException('Corte financiero no encontrado');
     const existing = await this.prisma.prenomina.findUnique({ where: { corte_id: corteId }, select: { id: true } });
-    if (existing) throw new ConflictException('El corte ya tiene una prenómina generada');
-
-    const cutDetails = await this.prisma.detalle_corte.findMany({
-      where: { corte_id: corteId },
-      select: { pago_id: true },
-    });
-    const paymentIds = cutDetails.map((detail) => detail.pago_id);
-    const commissions = paymentIds.length
-      ? await this.prisma.comisiones.findMany({
-          where: {
-            pago_id: { in: paymentIds },
-            detalle_prenomina_id: null,
-            conceptos_dispersion: {
-              incluye_en_prenomina: true,
-              es_remanente: false,
-              tipo_destino: { in: ['usuario', 'externo'] },
-              nombre: { not: 'IMSS' },
-            },
-          },
-          select: commissionSelect,
-          orderBy: [{ fecha_calculo: 'asc' }, { id: 'asc' }],
-        })
-      : [];
+    const origin = {
+      id: cut.id, numero_corte: cut.numero_corte,
+      fecha_inicio: cut.fecha_inicio, fecha_fin: cut.fecha_fin,
+      estado: cut.estados_corte.nombre,
+    };
+    if (existing) {
+      const saved = await this.findOne(existing.id, user);
+      const movements = saved.detalle_prenomina.flatMap(detail => detail.comisiones);
+      return {
+        corte: origin,
+        prenomina: { id: saved.id, estado: saved.estados_prenomina.nombre,
+          creado_en: saved.creado_en, observaciones: saved.observaciones },
+        comisiones_elegibles: movements.length,
+        total_referencial: saved.total_referencial?.toFixed(2) ??
+          this.sum(saved.detalle_prenomina.map(detail => detail.monto_referencial ??
+            this.sum(detail.comisiones.map(line => line.monto_comision)))).toFixed(2),
+        movimientos: movements.map(commission => this.asMovement(commission)),
+        por_receptor: saved.detalle_prenomina.map(detail => ({
+          id: detail.id,
+          destino: detail.conceptos_dispersion?.nombre ?? 'Concepto sin nombre histórico',
+          beneficiario_id: detail.beneficiario_id,
+          receptor_dispersion_id: detail.receptor_dispersion_id,
+          receptor_cliente_id: detail.receptor_cliente_id,
+          receptor: detail.receptor_nombre_snapshot?.trim() ||
+            (detail.clientes_receptor ? this.personName(detail.clientes_receptor) : undefined) ||
+            detail.comisiones.map(line => this.receiverName(line))[0] || 'Receptor sin nombre histórico',
+          movimientos: detail.comisiones.length,
+          comision_ids: detail.comisiones.map(line => line.id),
+          monto_referencial: detail.monto_referencial?.toFixed(2) ??
+            this.sum(detail.comisiones.map(line => line.monto_comision)).toFixed(2),
+        })),
+        impedimento_generacion: 'Este corte ya tiene una prenómina.',
+      };
+    }
+    const cancelled = origin.estado === 'Cancelado';
+    const commissions = cancelled ? [] : await this.eligibleCommissions(this.prisma, corteId);
+    const groups = this.group(commissions);
     return {
-      corte: {
-        id: cut.id,
-        numero_corte: cut.numero_corte,
-        fecha_inicio: cut.fecha_inicio,
-        fecha_fin: cut.fecha_fin,
-        estado: cut.estados_corte.nombre,
-      },
+      corte: origin,
+      impedimento_generacion: cancelled ? 'No se puede generar prenómina para un corte cancelado.' :
+        commissions.length ? null : 'Este corte todavía no contiene movimientos elegibles para Prenómina.',
       comisiones_elegibles: commissions.length,
-      total_referencial: this.sum(commissions.map((commission) => commission.monto_comision)).toFixed(2),
-      movimientos: commissions.map((commission) => this.asMovement(commission)),
-      por_receptor: this.serializeGroups(this.group(commissions)),
+      total_referencial: this.sum(commissions.map(commission => commission.monto_comision)).toFixed(2),
+      movimientos: commissions.map(commission => this.asMovement(commission)),
+      por_receptor: this.serializeGroups(groups),
       exclusiones: {
         imss_y_empresa: 'No se incluyen en prenómina.',
         ya_incluidas: 'Se excluyen comisiones asociadas a una prenómina anterior.',
@@ -218,6 +239,8 @@ export class PrenominasService {
     this.ensureAdmin(user);
     try {
       const prenominaId = await this.prisma.$transaction(async (tx) => {
+        // Serialize generation with generation/cancellation of the source cut.
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM public.cortes_financieros WHERE id = ${corteId}::uuid FOR UPDATE`);
         const [cut, state, existing] = await Promise.all([
           tx.cortes_financieros.findUnique({ where: { id: corteId }, include: { estados_corte: true } }),
           tx.estados_prenomina.findUnique({ where: { id: dto.estado_id } }),
@@ -228,24 +251,10 @@ export class PrenominasService {
         if (existing) throw new ConflictException('El corte ya tiene una prenómina generada');
         if (cut.estados_corte.nombre === 'Cancelado') throw new ConflictException('No se puede generar prenómina para un corte cancelado');
 
-        const cutDetails = await tx.detalle_corte.findMany({ where: { corte_id: corteId }, select: { pago_id: true } });
-        const paymentIds = cutDetails.map((detail) => detail.pago_id);
-        const commissions = paymentIds.length
-          ? await tx.comisiones.findMany({
-              where: {
-                pago_id: { in: paymentIds },
-                detalle_prenomina_id: null,
-                conceptos_dispersion: {
-                  incluye_en_prenomina: true,
-                  es_remanente: false,
-                  tipo_destino: { in: ['usuario', 'externo'] },
-                  nombre: { not: 'IMSS' },
-                },
-              },
-              select: commissionSelect,
-              orderBy: [{ fecha_calculo: 'asc' }, { id: 'asc' }],
-            })
-          : [];
+        const commissions = await this.eligibleCommissions(tx, corteId);
+        if (!commissions.length) {
+          throw new ConflictException('Este corte todavía no contiene movimientos elegibles para Prenómina.');
+        }
         const groups = this.group(commissions);
         const total = this.sum(groups.map((group) => group.amount));
         const prenomina = await tx.prenomina.create({
@@ -293,12 +302,29 @@ export class PrenominasService {
     }
   }
 
+  private async eligibleCommissions(db: Prisma.TransactionClient, corteId: string) {
+    const details = await db.detalle_corte.findMany({
+      where: { corte_id: corteId },
+      select: { pago_id: true },
+    });
+    if (!details.length) return [];
+    return db.comisiones.findMany({
+      where: {
+        pago_id: { in: details.map(detail => detail.pago_id) },
+        detalle_prenomina_id: null,
+        conceptos_dispersion: eligibleConcept,
+      },
+      select: commissionSelect,
+      orderBy: [{ fecha_calculo: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   private group(commissions: Commission[]): RecipientGroup[] {
     const groups = new Map<string, RecipientGroup>();
     for (const commission of commissions) {
       const concept = commission.conceptos_dispersion;
       if (!commission.beneficiario_id && !commission.receptor_dispersion_id && !commission.receptor_cliente_id) {
-        throw new ConflictException(`La comisión ${commission.id} no tiene un receptor identificable`);
+        throw new ConflictException('El corte contiene una comisión elegible sin receptor identificable. Revisa los receptores de la distribución.');
       }
       const receiverName = commission.receptor_nombre_snapshot?.trim() || this.receiverName(commission);
       const key = `${concept.id}:${commission.beneficiario_id ?? ''}:${commission.receptor_dispersion_id ?? ''}:${commission.receptor_cliente_id ?? ''}`;
@@ -331,6 +357,7 @@ export class PrenominasService {
       receptor_cliente_id: group.receiverClientId,
       receptor: group.receiverName,
       movimientos: group.commissionIds.length,
+      comision_ids: group.commissionIds,
       monto_referencial: group.amount.toFixed(2),
     }));
   }
@@ -350,11 +377,15 @@ export class PrenominasService {
   }
 
   private receiverName(commission: Commission) {
-    const user = commission.usuarios ?? commission.receptores_dispersion?.usuarios_receptor;
+    const user = commission.clientes_receptor ?? commission.usuarios ?? commission.receptores_dispersion?.usuarios_receptor;
     const external = commission.receptores_dispersion?.nombre_externo;
     if (!user && external) return external;
     if (!user) return 'Receptor sin nombre histórico';
-    return [user.nombre, user.apellido_paterno, user.apellido_materno].filter(Boolean).join(' ');
+    return this.personName(user) || 'Receptor sin nombre histórico';
+  }
+
+  private personName(person: { nombre: string; apellido_paterno: string | null; apellido_materno: string | null }) {
+    return [person.nombre, person.apellido_paterno, person.apellido_materno].filter(Boolean).join(' ').trim();
   }
 
   private sum(values: Prisma.Decimal[]) {

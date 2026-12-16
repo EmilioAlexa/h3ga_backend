@@ -97,6 +97,7 @@ describe('CortesFinancierosController integration (HTTP, service, JWT and roles)
   };
 
   const buildTransaction = () => ({
+    $queryRaw: jest.fn(async () => []),
     estados_corte: {
       findUnique: jest.fn(async ({ where }: any) =>
         where.nombre in stateIds
@@ -301,6 +302,13 @@ describe('CortesFinancierosController integration (HTTP, service, JWT and roles)
   });
 
   it('runs create, preview and generate through HTTP and the real service', async () => {
+    payments[0].comisiones = [{
+      id: 'ready-commission',
+      monto_comision: '100.00',
+      estados_comisiones: { nombre: 'Dispersada' },
+      conceptos_dispersion: { id: 1, nombre: 'Asesor' },
+      receptor_nombre_snapshot: 'Asesor de prueba',
+    }];
     const auth = `Bearer ${await tokenFor(ids.admin)}`;
     const created = await request(app.getHttpServer())
       .post('/api/finanzas/cortes')

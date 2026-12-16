@@ -55,6 +55,28 @@ const payment = (id: string, state: string, amount: string) => ({
   comisiones: [],
 });
 
+const markDistributionDispersed = (row: ReturnType<typeof payment>) => {
+  row.comisiones = [{
+    id: `commission-${row.id}`,
+    pago_id: row.id,
+    monto_base: new Prisma.Decimal(row.monto),
+    monto_comision: new Prisma.Decimal('100.00'),
+    valor_aplicado: new Prisma.Decimal('10'),
+    tipo_calculo: 'porcentaje',
+    dispersiones_comision: null,
+    receptor_nombre_snapshot: 'Receptor de prueba',
+    estado_id: 2,
+    concepto_id: 1,
+    conceptos_dispersion: {
+      id: 1,
+      nombre: 'Asesor',
+      incluye_en_prenomina: true,
+      es_remanente: false,
+    },
+    estados_comisiones: { id: 2, nombre: 'Dispersada' },
+  }] as any;
+};
+
 describe('CortesFinancierosService', () => {
   let service: CortesFinancierosService;
   let prisma: Record<string, any>;
@@ -109,6 +131,7 @@ describe('CortesFinancierosService', () => {
     };
 
     tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       estados_corte: {
         findUnique: jest.fn(async ({ where }: any) =>
           where.nombre in stateIds
@@ -246,6 +269,24 @@ describe('CortesFinancierosService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('reports the real duplicate-period conflict when the unique period key is hit', async () => {
+    const duplicate = new Prisma.PrismaClientKnownRequestError(
+      'unique violation',
+      {
+        code: 'P2002',
+        clientVersion: 'unit-test',
+        meta: { target: ['periodo_inicio'] },
+      },
+    );
+    tx.cortes_periodos_reservados.create.mockRejectedValueOnce(duplicate);
+    await expect(service.create({ periodo_inicio: '2026-11-06' }, admin))
+      .rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: expect.stringContaining('Ya existe un corte no cancelado'),
+        }),
+      });
+  });
+
   it('previews validated payments separately from excluded payments and commissions', async () => {
     (payments[0] as any).comisiones.push({
       id: 'a9024f50-5e76-4e53-b6c3-05eac1bf2401',
@@ -264,16 +305,20 @@ describe('CortesFinancierosService', () => {
       estados_comisiones: { id: 1, nombre: 'Pendiente de dispersión' },
     });
     const preview = await service.preview(ids.cut, admin);
-    expect(preview.incluidos.cantidad).toBe(1);
-    expect(preview.incluidos.total_ingresos).toBe('1000.00');
-    expect(preview.excluidos.cantidad).toBe(1);
+    expect(preview.incluidos.cantidad).toBe(0);
+    expect(preview.incluidos.total_ingresos).toBe('0.00');
+    expect(preview.excluidos.cantidad).toBe(2);
     expect(preview.excluidos.pagos[0].motivo).toContain(
-      'Pendiente de revisión financiera',
+      'Distribución pendiente de confirmar',
     );
-    expect(preview.comisiones_relacionadas.total_comisiones).toBe('100.00');
+    expect(preview.puede_generar).toBe(false);
+    expect(preview.bloqueo_generacion).toContain('No se puede generar el corte');
+    expect(preview.excluidos.pagos[0].motivo).toContain('$100.00');
+    expect(preview.comisiones_relacionadas.total_comisiones).toBe('0.00');
   });
 
   it('generates one immutable payment detail per eligible payment and opens the cut', async () => {
+    markDistributionDispersed(payments[0]);
     await service.generate(ids.cut, { comentario: 'Revisado' }, admin);
     expect(paymentReservations).toEqual([
       { pago_id: ids.payment, corte_id: ids.cut },
@@ -293,7 +338,55 @@ describe('CortesFinancierosService', () => {
     });
   });
 
+  it('blocks a mixed candidate set before reserving any payment when a commission is pending', async () => {
+    markDistributionDispersed(payments[0]);
+    payments = [
+      payments[0],
+      payment(ids.otherPayment, 'Validado', '250.00'),
+    ];
+    payments[1].comisiones = [{
+      id: 'pending-commission',
+      monto_comision: new Prisma.Decimal('12.50'),
+      estados_comisiones: { nombre: 'Pendiente de dispersión' },
+    }] as any;
+    await expect(service.generate(ids.cut, {}, admin)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        message: expect.stringContaining('aún requieren configurar o confirmar'),
+        pagos: expect.arrayContaining([
+          expect.objectContaining({
+            pago_id: ids.otherPayment,
+            cantidad_comisiones_pendientes: 1,
+            monto_pendiente: '12.50',
+          }),
+        ]),
+      }),
+    });
+    expect(paymentReservations).toHaveLength(0);
+    expect(details).toHaveLength(0);
+    expect(cut.state).toBe('En preparación');
+    expect(tx.cortes_pagos_reservados.createMany).not.toHaveBeenCalled();
+  });
+
+  it('blocks validated payments with no distribution instead of silently cutting them', async () => {
+    payments = [payment(ids.payment, 'Validado', '100.00')];
+    await expect(service.generate(ids.cut, {}, admin)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        message: expect.stringContaining('aún requieren configurar o confirmar'),
+        pagos: expect.arrayContaining([
+          expect.objectContaining({
+            pago_id: ids.payment,
+            cantidad_comisiones_pendientes: 0,
+            monto_pendiente: '0.00',
+          }),
+        ]),
+      }),
+    });
+    expect(tx.cortes_pagos_reservados.createMany).not.toHaveBeenCalled();
+    expect(cut.state).toBe('En preparación');
+  });
+
   it('rolls back the open transition when a payment reservation conflicts', async () => {
+    markDistributionDispersed(payments[0]);
     const duplicate = new Prisma.PrismaClientKnownRequestError(
       'unique violation',
       { code: 'P2002', clientVersion: 'unit-test' },
@@ -349,6 +442,7 @@ describe('CortesFinancierosService', () => {
   });
 
   it('allows a payment to be reserved by a new cut after the previous cut is cancelled', async () => {
+    markDistributionDispersed(payments[0]);
     cut.state = 'Abierto';
     details.push({ id: 'detail-old', corte_id: ids.cut, pago_id: ids.payment, monto: new Prisma.Decimal('1000.00') });
     paymentReservations.push({ pago_id: ids.payment, corte_id: ids.cut });

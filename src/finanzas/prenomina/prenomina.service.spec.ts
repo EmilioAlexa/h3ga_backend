@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrenominasService } from './prenomina.service';
 
@@ -85,6 +85,7 @@ describe('PrenominasService', () => {
         destino: 'Referidor',
         receptor: 'Receptor de prueba',
         movimientos: 2,
+        comision_ids: ['commission-1', 'commission-2'],
         monto_referencial: '135.50',
       }),
     ]);
@@ -105,6 +106,7 @@ describe('PrenominasService', () => {
   it('creates grouped details and attaches each source commission atomically', async () => {
     const row = commission();
     const tx = {
+      $queryRaw: jest.fn(),
       cortes_financieros: {
         findUnique: jest.fn().mockResolvedValue({ estados_corte: { nombre: 'Cerrado' } }),
       },
@@ -160,6 +162,7 @@ describe('PrenominasService', () => {
       commission({ id: 'commission-b', receptor_dispersion_id: null, receptor_cliente_id: 'client-ref-b' }),
     ];
     const tx = {
+      $queryRaw: jest.fn(),
       cortes_financieros: { findUnique: jest.fn().mockResolvedValue({ id: 'cut-id', estados_corte: { nombre: 'Cerrado' } }) },
       estados_prenomina: { findUnique: jest.fn().mockResolvedValue({ id: 17 }) },
       prenomina: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'pren-id' }) },
@@ -178,6 +181,7 @@ describe('PrenominasService', () => {
     const preview = await service.preview('cut-id', admin);
     expect(preview.por_receptor).toHaveLength(2);
     expect(preview.por_receptor.map(row => row.receptor_cliente_id)).toEqual(['client-ref-a', 'client-ref-b']);
+    expect(preview.por_receptor.map(row => row.comision_ids)).toEqual([['commission-a'], ['commission-b']]);
     jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'pren-id' } as never);
     await service.generate('cut-id', { estado_id: 17 }, admin);
     expect(tx.detalle_prenomina.create).toHaveBeenCalledTimes(2);
@@ -193,6 +197,25 @@ describe('PrenominasService', () => {
     expect(tx.comisiones.updateMany).toHaveBeenNthCalledWith(2, {
       where: { id: { in: ['commission-b'] }, detalle_prenomina_id: null }, data: { detalle_prenomina_id: 'detail-b' },
     });
+  });
+
+  it.each(['Cancelado', 'En preparación'])('does not generate an empty or cancelled cut (%s)', async (nombre) => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      cortes_financieros: { findUnique: jest.fn().mockResolvedValue({ id: 'cut', estados_corte: { nombre } }) },
+      estados_prenomina: { findUnique: jest.fn().mockResolvedValue({ id: 17 }) },
+      prenomina: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      detalle_corte: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new PrenominasService({
+      ...tx,
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as never);
+    const preview = await service.preview('cut', admin);
+    expect(preview).toMatchObject({ comisiones_elegibles: 0, total_referencial: '0.00',
+      impedimento_generacion: expect.any(String) });
+    await expect(service.generate('cut', { estado_id: 17 }, admin)).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.prenomina.create).not.toHaveBeenCalled();
   });
 
   it('preserves grouping by user and configured receiver for other personal destinations', async () => {
