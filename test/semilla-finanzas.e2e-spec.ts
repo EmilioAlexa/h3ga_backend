@@ -6,7 +6,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
-import { exigirBaseDePruebas } from './guarda-base-pruebas';
+import { ContadorFolio, exigirBaseDePruebas, instantaneaContadores, restaurarContadores } from './guarda-base-pruebas';
 
 // Requiere una base migrada con la semilla de Finanzas (migración 20261216120000). Los datos de la prueba son sintéticos
 // (administrador, asesor, cliente y contrato) y se borran al terminar; los catálogos sembrados no se tocan.
@@ -21,6 +21,7 @@ describe('Semilla de Finanzas con PostgreSQL de pruebas', () => {
   const clienteIds: string[] = [];
   const contratoIds: string[] = [];
   const usuarioIds: string[] = [];
+  let contadoresAntes: ContadorFolio[] | undefined;
   const server = () => app.getHttpServer();
   const token = (id: string) => jwt.signAsync({ sub: id });
 
@@ -50,6 +51,7 @@ describe('Semilla de Finanzas con PostgreSQL de pruebas', () => {
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
     prisma = app.get(PrismaService);
+    contadoresAntes = await instantaneaContadores(prisma);
     jwt = app.get(JwtService);
     adminId = await usuario('administrador', 'admin');
     asesorId = await usuario('asesor', 'asesor');
@@ -58,11 +60,9 @@ describe('Semilla de Finanzas con PostgreSQL de pruebas', () => {
   afterAll(async () => {
     try {
       if (prisma && contratoIds.length) {
-        await prisma.folios_contrato_contadores.deleteMany({
-          where: { servicios: { codigo_folio: 'APD' } },
-        });
         await prisma.contratos.deleteMany({ where: { id: { in: contratoIds } } });
       }
+      if (prisma && contadoresAntes) await restaurarContadores(prisma, contadoresAntes);
       if (prisma && clienteIds.length) await prisma.clientes.deleteMany({ where: { id: { in: clienteIds } } });
       if (prisma && usuarioIds.length) await prisma.usuarios.deleteMany({ where: { id: { in: usuarioIds } } });
     } finally {

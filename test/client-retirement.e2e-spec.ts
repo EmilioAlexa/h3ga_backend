@@ -9,6 +9,7 @@ import { Pool, PoolClient } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { exigirBaseDePruebas } from './guarda-base-pruebas';
 
 const prefix = `RETE2E-${randomUUID().slice(0, 12)}`;
 
@@ -70,6 +71,8 @@ describe('Retiro físico de clientes con auditoría en PostgreSQL Test', () => {
   }
 
   beforeAll(async () => {
+    exigirBaseDePruebas(); // las pruebas que escriben catálogos y contratos solo corren en bases "test" o "e2e"
+
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
       .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 60_000, isBlocked: false, timeToBlockExpire: 0 }) })

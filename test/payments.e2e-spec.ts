@@ -8,6 +8,7 @@ import { Pool } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { exigirBaseDePruebas } from './guarda-base-pruebas';
 import { Prisma } from '../src/generated/prisma/client';
 import { cancunToday } from '../src/finanzas/pagos-programados/scheduled-payment-status';
 import { StorageService } from '../src/finanzas/evidencias/storage/storage.service';
@@ -120,6 +121,7 @@ describe('Pagos con PostgreSQL aislado', () => {
   }
 
   beforeAll(async () => {
+    exigirBaseDePruebas(); // las pruebas que escriben catálogos y contratos solo corren en bases "test" o "e2e"
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
       .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 60_000, isBlocked: false, timeToBlockExpire: 0 }) })

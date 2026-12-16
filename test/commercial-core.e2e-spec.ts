@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { ContadorFolio, exigirBaseDePruebas, instantaneaContadores, restaurarContadores } from './guarda-base-pruebas';
 
 const runId = randomUUID().replaceAll('-', '').slice(0, 12);
 const runPrefix = `I3E2E-${runId}`;
@@ -28,6 +29,7 @@ describe('I3 con PostgreSQL local aislado', () => {
   const createdUserIds: string[] = [];
   const createdClientIds: string[] = [];
   const createdContractIds: string[] = [];
+  let contadoresAntes: ContadorFolio[] | undefined;
   let serial = 0;
 
   const server = () => app.getHttpServer();
@@ -110,6 +112,7 @@ describe('I3 con PostgreSQL local aislado', () => {
   });
 
   beforeAll(async () => {
+    exigirBaseDePruebas(); // esta suite escribe contadores y contratos: solo corre en bases "test" o "e2e"
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
       .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 60_000, isBlocked: false, timeToBlockExpire: 0 }) })
@@ -124,6 +127,7 @@ describe('I3 con PostgreSQL local aislado', () => {
     jwt = app.get(JwtService);
     // Ninguna escritura ocurre antes de verificar la conexión real de Nest y pg.
     await assertDatabaseIdentity();
+    contadoresAntes = await instantaneaContadores(prisma); // para deshacer solo lo que esta suite cree o modifique
 
     const ready = await prisma.$queryRaw<Array<{ ready: boolean }>>`
       SELECT to_regclass('public.folios_contrato_contadores') IS NOT NULL
@@ -176,11 +180,8 @@ describe('I3 con PostgreSQL local aislado', () => {
       if (prisma && createdUserIds.length) {
         await prisma.usuarios.deleteMany({ where: { id: { in: createdUserIds } } });
       }
-      // Los contadores se limpian también en servicios sembrados: la base de pruebas parte sin contadores.
-      const contadoresIds = Object.values(serviceIds);
-      if (prisma && contadoresIds.length) {
-        await prisma.folios_contrato_contadores.deleteMany({ where: { servicio_id: { in: contadoresIds } } });
-      }
+      // Contadores: se borran o restauran solo las filas que difieren de la instantánea inicial (nunca por servicio ni por año).
+      if (prisma && contadoresAntes) await restaurarContadores(prisma, contadoresAntes);
       if (prisma && createdServiceIds.length) {
         await prisma.servicios.deleteMany({ where: { id: { in: createdServiceIds } } });
       }
