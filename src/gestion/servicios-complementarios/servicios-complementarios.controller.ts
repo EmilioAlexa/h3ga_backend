@@ -80,7 +80,8 @@ export class ServiciosComplementariosController {
   }
   @Get('solicitudes/:id/agenda') @ApiOperation({ summary: 'RF-51: eventos relacionados mediante avisos' })
   agenda(@Param('id', ParseUUIDPipe) id: string, @User() u: CurrentUser) { return this.service.agenda(id, u); }
-  @Post('solicitudes/:id/alertas') @ApiOperation({ summary: 'RF-52: registrar alerta y actividad vinculadas' })
-  @ApiCreatedResponse({ description: '{ id, aviso: { id, tipo, fecha_alerta, atendido, eventos_agenda: { id, fecha, hora, motivo, estatus } } }' })
+  @Post('solicitudes/:id/alertas') @ApiOperation({ summary: 'RF-52: registrar alerta y actividad vinculadas', description: 'Registra una cita obligatoria con hora. La hora se acepta en formato 24 horas HH:mm o HH:mm:ss y se devuelve normalizada como HH:mm:ss.' })
+  @ApiCreatedResponse({ description: 'Vínculo creado con evento y aviso.', schema: { example: { id: '11111111-1111-4111-8111-111111111111', aviso: { id: '22222222-2222-4222-8222-222222222222', tipo: 'tramite', fecha_alerta: '2026-12-18T05:00:00.000Z', atendido: false, eventos_agenda: { id: '33333333-3333-4333-8333-333333333333', fecha: '2026-12-18T00:00:00.000Z', hora: '10:30:00', motivo: 'Revisión de documentos', estatus: 'pendiente' } } } } })
+  @ApiBadRequestResponse({ description: 'Hora ausente, nula, vacía o inválida; fecha o motivo inválidos.' })
   alerta(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CrearAlertaDto, @User() u: CurrentUser) { return this.service.alerta(id, dto, u); }
 }
