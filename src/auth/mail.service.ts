@@ -25,7 +25,7 @@ export class MailService {
       await transporter.sendMail({
         from: this.config.getOrThrow<string>('SMTP_FROM'),
         to,
-        subject: 'RUTA H3GA - Recuperación de contraseña',
+        subject: 'Sistema H3GA Seguros y Pensiones - Recuperación de contraseña',
         text: `Tu código de recuperación es: ${code}. Expira en 10 minutos. Si no solicitaste este cambio, ignora este correo.`,
       });
     } catch {
