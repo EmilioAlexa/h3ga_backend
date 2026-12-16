@@ -130,10 +130,6 @@ describe('I3 con PostgreSQL local aislado', () => {
         AND EXISTS (SELECT 1 FROM information_schema.columns
                     WHERE table_schema = 'public' AND table_name = 'servicios' AND column_name = 'codigo_folio') AS ready`;
     if (!ready[0]?.ready) throw new Error('La migracion I3 de folios no esta aplicada a la base de pruebas');
-    const existingMappings = await prisma.servicios.count({
-      where: { codigo_folio: { in: ['APD', 'M10', 'M40', 'M40R'] } },
-    });
-    if (existingMappings) throw new Error('La suite I3 requiere que los codigos de servicio de prueba no esten asignados');
     currentYear = (await prisma.$queryRaw<Array<{ anio: number }>>`
       SELECT EXTRACT(YEAR FROM clock_timestamp() AT TIME ZONE 'America/Cancun')::int AS anio`)[0].anio;
 
@@ -145,11 +141,13 @@ describe('I3 con PostgreSQL local aislado', () => {
     advisorId = await createUser(advisorRole, 'asesor');
 
     for (const code of ['APD', 'M10', 'M40', 'M40R'] as const) {
-      const created = await prisma.servicios.create({
+      // La semilla de Finanzas ya instala los cuatro servicios; solo se crea (y luego se borra) el que falte.
+      const existing = await prisma.servicios.findUnique({ where: { codigo_folio: code } });
+      const created = existing ?? await prisma.servicios.create({
         data: { nombre: `${runPrefix} ${code}`, codigo_folio: code, activo: true },
       });
       serviceIds[code] = created.id;
-      createdServiceIds.push(created.id);
+      if (!existing) createdServiceIds.push(created.id);
     }
     serviceId = serviceIds.APD;
     const state = await prisma.estados_contratos.findFirst({ orderBy: { id: 'asc' } });
@@ -178,8 +176,12 @@ describe('I3 con PostgreSQL local aislado', () => {
       if (prisma && createdUserIds.length) {
         await prisma.usuarios.deleteMany({ where: { id: { in: createdUserIds } } });
       }
+      // Los contadores se limpian también en servicios sembrados: la base de pruebas parte sin contadores.
+      const contadoresIds = Object.values(serviceIds);
+      if (prisma && contadoresIds.length) {
+        await prisma.folios_contrato_contadores.deleteMany({ where: { servicio_id: { in: contadoresIds } } });
+      }
       if (prisma && createdServiceIds.length) {
-        await prisma.folios_contrato_contadores.deleteMany({ where: { servicio_id: { in: createdServiceIds } } });
         await prisma.servicios.deleteMany({ where: { id: { in: createdServiceIds } } });
       }
       if (prisma && createdStateIds.length) {
