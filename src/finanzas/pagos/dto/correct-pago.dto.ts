@@ -1,8 +1,18 @@
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDate, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsDate, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 export class CorrectPagoDto {
+  @ApiPropertyOptional({ description: 'Campo legado. El servidor conserva automáticamente las evidencias vigentes y compatibles.', deprecated: true, type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(30)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  evidencias_reenvio_ids?: string[];
+
+
   @ApiProperty({ description: 'Motivo de la corrección; queda en la auditoría.', maxLength: 1000 })
   @IsString()
   @MaxLength(1000)
@@ -33,7 +43,7 @@ export class CorrectPagoDto {
   @IsString()
   observaciones?: string | null;
 
-  @ApiPropertyOptional({ description: 'Folio del recibo; obligatorio si el método resultante es efectivo.', nullable: true, maxLength: 100 })
+  @ApiPropertyOptional({ description: 'Folio de recibo opcional para efectivo, compatible con registros históricos.', nullable: true, maxLength: 100 })
   @IsOptional()
   @IsString()
   @MaxLength(100)

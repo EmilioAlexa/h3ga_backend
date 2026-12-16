@@ -156,7 +156,7 @@ export class PagosController {
   @ApiOperation({
     summary: 'Registrar un pago',
     description:
-      'Asesores, administradores financieros y administradores pueden registrar pagos. El usuario registrado_por se obtiene del JWT; el estado inicial siempre es Pendiente de revisión financiera. Para efectivo se requiere folio de recibo y usuario receptor activo.',
+      'Asesores, administradores financieros y administradores pueden registrar pagos. El usuario registrado_por se obtiene del JWT; el estado inicial siempre es Pendiente de revisión financiera. Para efectivo se requiere un usuario receptor activo y el folio de recibo es opcional.',
   })
   @ApiCreatedResponse({ type: PagoRespuestaDto })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })

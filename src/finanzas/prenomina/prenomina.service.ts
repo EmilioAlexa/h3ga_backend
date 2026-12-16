@@ -20,6 +20,7 @@ const commissionSelect = {
   valor_aplicado: true,
   tipo_calculo: true,
   fecha_calculo: true,
+  estados_comisiones: { select: { nombre: true } },
   receptor_nombre_snapshot: true,
   beneficiario_id: true,
   receptor_dispersion_id: true,
@@ -344,6 +345,7 @@ export class PrenominasService {
       porcentaje_aplicado: commission.valor_aplicado.toFixed(2),
       monto_referencial: commission.monto_comision.toFixed(2),
       pago: commission.pagos,
+      estado_comision: commission.estados_comisiones?.nombre ?? null,
     };
   }
 

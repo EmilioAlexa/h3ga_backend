@@ -13,6 +13,13 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreatePagoDto {
+  @ApiPropertyOptional({
+    description: 'UUID v4 de la solicitud. Reutilizar al reintentar el mismo registro.',
+    format: 'uuid',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  solicitud_id?: string;
   @ApiProperty({
     description: 'UUID del contrato relacionado.',
     format: 'uuid',
@@ -70,7 +77,7 @@ export class CreatePagoDto {
   referencia_pago?: string | null;
 
   @ApiPropertyOptional({
-    description: 'Folio del recibo; obligatorio para efectivo.',
+    description: 'Folio de recibo opcional para efectivo, compatible con registros históricos.',
     maxLength: 100,
     nullable: true,
   })

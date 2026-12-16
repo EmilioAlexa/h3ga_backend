@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
+  GetBucketVersioningCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -20,11 +21,13 @@ import { StorageService, StoredObject } from './storage.service';
 export class S3StorageService implements StorageService {
   private readonly logger = new Logger(S3StorageService.name);
   private readonly bucket: string;
+  private readonly endpoint: string;
   private readonly client: S3Client;
 
   constructor(config: ConfigService, client?: S3Client) {
     this.bucket = config.getOrThrow<string>('storage.s3.bucket');
     const endpoint = config.getOrThrow<string>('storage.s3.endpoint');
+    this.endpoint = new URL(endpoint).href;
     if (new URL(endpoint).protocol !== 'https:') {
       throw new Error(
         'El almacenamiento S3 privado requiere un endpoint HTTPS',
@@ -118,6 +121,35 @@ export class S3StorageService implements StorageService {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
     );
+  }
+
+  async deletionScope(key: string): Promise<string> {
+    this.assertKey(key);
+    return `s3:${this.endpoint}:${this.bucket}`;
+  }
+
+  async purge(key: string): Promise<void> {
+    this.assertKey(key);
+    const options = { abortSignal: AbortSignal.timeout(12_000) };
+    const versioning = await this.client.send(
+      new GetBucketVersioningCommand({ Bucket: this.bucket }), options,
+    );
+    if (versioning.Status || versioning.MFADelete) {
+      throw new Error('El bucket tiene versionado o protección de borrado');
+    }
+    const result = await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }), options,
+    );
+    if (result.DeleteMarker || result.VersionId) {
+      throw new Error('El objeto puede conservar versiones en S3');
+    }
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }), options);
+    } catch (error) {
+      if (this.isNotFound(error)) return;
+      throw error;
+    }
+    throw new Error('El archivo sigue disponible en S3');
   }
 
   private assertKey(key: string): void {

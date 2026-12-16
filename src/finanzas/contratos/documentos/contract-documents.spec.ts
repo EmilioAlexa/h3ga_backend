@@ -15,6 +15,7 @@ describe('private contract documents', () => {
   let prisma: any, storage: any, schema: any, service: ContractDocumentsService;
   beforeEach(() => {
     prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ ready: false }]),
       contratos: { findFirst: jest.fn().mockResolvedValue({ id: 'contract' }) },
       documentos_contrato: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -66,6 +67,7 @@ describe('private contract documents', () => {
       sha256: createHash('sha256').update(pdf).digest('hex'),
       mime_type: 'application/pdf',
       nombre_original: 'contrato.pdf',
+      subido_por: user.id,
     });
     await expect(
       service.upload('contract', 'request', file, user),
@@ -101,6 +103,7 @@ describe('private contract documents', () => {
         sha256: createHash('sha256').update(pdf).digest('hex'),
         mime_type: 'application/pdf',
         nombre_original: 'contrato.pdf',
+        subido_por: user.id,
       });
     await expect(
       service.upload('contract', 'request', file, user),

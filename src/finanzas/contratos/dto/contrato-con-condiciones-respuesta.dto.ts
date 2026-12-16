@@ -24,4 +24,8 @@ export class ContratoConCondicionesRespuestaDto extends ContratoRespuestaDto {
     description: 'true indefinido, false definido, null desconocido.',
   })
   plazo_indefinido?: boolean | null;
+
+  @ApiPropertyOptional({ description: 'En listados, indica un contrato activo con término verificable dentro de los próximos 30 días en Cancún.' })
+  por_finalizar?: boolean;
+
 }

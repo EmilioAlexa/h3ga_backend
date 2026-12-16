@@ -150,10 +150,15 @@ export class PagosProgramadosService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+      // Serialize with the contract state transition before reading the current state.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM public.contratos WHERE id = ${dto.contrato_id}::uuid FOR UPDATE`);
       const [contrato, tipo] = await Promise.all([
         tx.contratos.findUnique({
           where: { id: dto.contrato_id },
-          select: { id: true, asesor_id: true, servicios: { select: { codigo_folio: true } } },
+          select: {
+            id: true, asesor_id: true, servicios: { select: { codigo_folio: true } },
+            estados_contratos: { select: { nombre: true } },
+          },
         }),
         dto.tipo_cobro_id
           ? tx.tipos_cobro.findUnique({
@@ -165,6 +170,9 @@ export class PagosProgramadosService {
 
       if (!contrato) throw new BadRequestException('El contrato no existe');
       this.ensureContractScope(contrato.asesor_id, usuario);
+      if (contrato.estados_contratos.nombre !== 'Activo') {
+        throw new ConflictException('Solo los contratos Activos admiten nuevas obligaciones de cobro');
+      }
       if (dto.tipo_cobro_id && (!tipo || !tipo.activo)) {
         throw new BadRequestException('El tipo de cobro no existe o está inactivo');
       }
@@ -323,14 +331,21 @@ export class PagosProgramadosService {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "pagos_programados" WHERE "id" = ${id}::uuid FOR UPDATE`);
         const actual = await tx.pagos_programados.findUnique({
           where: { id },
-          select: { id: true, estado_id: true, estados_pago_programado: { select: { nombre: true } } },
+          select: { id: true, estado_id: true, monto_esperado: true, fecha_vencimiento: true,
+            estados_pago_programado: { select: { nombre: true } },
+            pagos: { select: { monto: true, estados_pago: { select: { nombre: true } } } } },
         });
         if (!actual) throw new NotFoundException('Pago programado no encontrado');
         if (actual.estados_pago_programado?.nombre === 'Cancelado') {
           throw new ConflictException('La obligación ya está cancelada');
         }
-        if (await tx.pagos.count({ where: { pago_programado_id: id } })) {
+        if (actual.pagos.length) {
           throw new ConflictException('No se puede cancelar una obligación con pagos vinculados');
+        }
+        const operational = operationalScheduledState(actual.estados_pago_programado?.nombre ?? null,
+          actual.fecha_vencimiento, scheduledPaymentBalance(actual));
+        if (operational !== 'Pendiente' && operational !== 'Vencido') {
+          throw new ConflictException('Solo puede cancelarse una obligación pendiente o vencida con saldo verificable');
         }
         const state = await tx.estados_pago_programado.findUnique({
           where: { nombre: 'Cancelado' }, select: { id: true },
