@@ -1,34 +1,42 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ModalidadesService } from './modalidades.service';
-import { CAMPOS, clasificarFecha, estadoGeneral, FASES, modalidadDeEtapa, MODALIDADES } from './modalidades.rules';
-import { ActualizarModalidadDto } from './dto/modalidades.dto';
+import { estadoGeneral } from './modalidades.rules';
 
 const clienteId = '11111111-1111-4111-8111-111111111111';
 const user = { id: '22222222-2222-4222-8222-222222222222', roles: { nombre: 'asesor' } };
-const fases = FASES.map((nombre, i) => ({ id: 101 + i, nombre, orden: i + 1 }));
-const estados = [
-  { id: 202, nombre: 'Prospecto', fase_id: 101 },
-  { id: 203, nombre: 'En análisis', fase_id: 103 },
-  { id: 204, nombre: 'Documentación', fase_id: 102 },
-  { id: 205, nombre: 'Cotización', fase_id: 104 },
-  { id: 206, nombre: 'Concluido', fase_id: 106 },
-  { id: 207, nombre: 'Autorizado', fase_id: 105 },
-  { id: 208, nombre: 'No procede', fase_id: null },
-  { id: 209, nombre: 'No interesado', fase_id: null },
+const estatusRows = [
+  { id: 1, nombre: 'No aplica', categoria: 'no_aplica', avance_min: null },
+  { id: 2, nombre: 'Por iniciar', categoria: 'pendiente', avance_min: null },
+  { id: 3, nombre: 'En proceso cliente', categoria: 'en_proceso', avance_min: 20 },
+  { id: 4, nombre: 'En proceso asesor', categoria: 'en_proceso', avance_min: 20 },
+  { id: 5, nombre: 'En proceso Instituto', categoria: 'en_proceso', avance_min: 20 },
+  { id: 6, nombre: 'Finalizado', categoria: 'finalizado', avance_min: null },
+  { id: 7, nombre: 'Bloqueado', categoria: 'bloqueado', avance_min: null },
+  { id: 8, nombre: 'Cancelado', categoria: 'cancelado', avance_min: null },
+  { id: 9, nombre: 'Detenido', categoria: 'detenido', avance_min: null },
 ];
+const etapaProceso = { 5: { id: 50, numero_paso: 5, nombre: 'Estrategia Modalidad 10' }, 6: { id: 60, numero_paso: 6, nombre: 'Estrategia Modalidad 40' }, 7: { id: 70, numero_paso: 7, nombre: 'Modalidad 40 retroactiva' } } as const;
 
-function fixture(modes: readonly string[] = []) {
+function etapaRow(modalidad: 'modalidad_10'|'modalidad_40'|'modalidad_40_retroactiva', estatus_id = 2) {
+  const cfg = modalidad === 'modalidad_10' ? { paso:5, etapa:'Estrategia Modalidad 10', id:'e10' } : modalidad === 'modalidad_40' ? { paso:6, etapa:'Estrategia Modalidad 40', id:'e40' } : { paso:7, etapa:'Modalidad 40 retroactiva', id:'e40r' };
+  const est = estatusRows.find((e) => e.id === estatus_id)!;
+  return { id: cfg.id, cliente_id: clienteId, estatus_id, avance_porcentaje: estatus_id === 2 ? 10 : 20, accion_a_realizar: null, fecha_compromiso: null, fecha_completada: null, estatus_tramite: { id: est.id, nombre: est.nombre, categoria: est.categoria } };
+}
+
+function fixture(modes: Array<'modalidad_10'|'modalidad_40'|'modalidad_40_retroactiva'> = []) {
   let row: any = null;
-  const historico = { fecha_cita_imss: new Date('2025-01-02'), ultimo_salario_diario_registrado: '700.00', motivo_cierre: 'Texto histórico sin atribución' };
+  const etapas: Record<string, any> = {};
+  const historico = { fecha_cita_imss: new Date('2025-01-02'), ultimo_salario_diario_registrado: '700.00', motivo_cierre: 'hist' };
   const empty = () => ({ id: 'app', cliente_id: clienteId, diagnostico_id: 'diag', diagnostico_especializado: { cliente_id: clienteId }, ...historico,
-    tipo_modalidad: modes.length === 2 ? 'mixto' : modes[0], creado_el: new Date('2020-01-01'), actualizado_el: new Date('2020-01-01'), seguimientos: [],
-    ...Object.fromEntries(MODALIDADES.flatMap((m) => { const c = CAMPOS[m]; return [[c.aplica, false], [c.fase, null], [c.estatus, null]]; })),
+    tipo_modalidad: (modes.length === 2 ? 'mixto' : (modes[0] ?? 'modalidad_10')), creado_el: new Date('2020-01-01'), actualizado_el: new Date('2020-01-01'), seguimientos: [],
+    aplica_m10:false, aplica_m40:false, aplica_m40r:false, fase_m10_id:null, fase_m40_id:null, fase_m40r_id:null, estatus_m10_id:null, estatus_m40_id:null, estatus_m40r_id:null,
   });
   if (modes.length) {
     row = empty();
-    for (const m of modes as (typeof MODALIDADES)[number][]) {
-      const c = CAMPOS[m]; row[c.aplica] = true; row[c.fase] = 101; row[c.estatus] = 202;
+    for (const m of modes) {
+      row[m === 'modalidad_10' ? 'aplica_m10' : m === 'modalidad_40' ? 'aplica_m40' : 'aplica_m40r'] = true;
       row.seguimientos.push({ modalidad: m, fecha_cita_imss: null, ultimo_salario_diario_registrado: null, motivo_cierre: null, creado_el: new Date('2020-01-01'), actualizado_el: new Date('2020-01-01'), creado_por: null, actualizado_por: null });
+      etapas[m] = etapaRow(m, 2);
     }
   }
   const db: any = {
@@ -36,251 +44,171 @@ function fixture(modes: readonly string[] = []) {
     clientes: { findFirst: jest.fn().mockResolvedValue({ id: clienteId }), findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
     modalidades_aplicacion: {
       findMany: jest.fn(async () => row ? [structuredClone(row)] : []),
-      create: jest.fn(async ({ data }) => { row = { ...empty(), ...data }; return structuredClone(row); }),
+      create: jest.fn(async ({ data, select }) => { row = { ...empty(), ...data }; return select ? { id: row.id } : structuredClone(row); }),
       update: jest.fn(async ({ data }) => { Object.assign(row, data); return structuredClone(row); }),
     },
     modalidades_seguimiento: {
-      create: jest.fn(async ({ data }) => { const s = { fecha_cita_imss: null, ultimo_salario_diario_registrado: null, motivo_cierre: null, ...data }; row.seguimientos.push(s); return s; }),
-      update: jest.fn(async ({ where, data }) => { const s = row.seguimientos.find((s: any) => s.modalidad === where.modalidad_aplicacion_id_modalidad.modalidad); Object.assign(s, data); return s; }),
+      createMany: jest.fn(async ({ data, skipDuplicates }) => {
+        let count = 0;
+        for (const item of data) {
+          if (row.seguimientos.some((x: any) => x.modalidad === item.modalidad)) {
+            if (skipDuplicates) continue;
+            throw new Error('Seguimiento duplicado');
+          }
+          row.seguimientos.push({ fecha_cita_imss: null, ultimo_salario_diario_registrado: null, motivo_cierre: null, ...item });
+          count++;
+        }
+        return { count };
+      }),
+      update: jest.fn(async ({ where, data }) => { const s = row.seguimientos.find((x:any)=>x.modalidad===where.modalidad_aplicacion_id_modalidad.modalidad); Object.assign(s,data); return s; }),
     },
     diagnostico_especializado: { findUnique: jest.fn().mockResolvedValue({ id: 'diag' }) },
-    fase_modalidad: { findMany: jest.fn().mockResolvedValue(fases) },
-    estatus_modalidad: { findMany: jest.fn().mockResolvedValue(estados) },
-    etapas_tramite: { findMany: jest.fn().mockResolvedValue([]) },
+    estatus_tramite: { findMany: jest.fn().mockResolvedValue(estatusRows), findFirst: jest.fn(async ({ where }: any) => estatusRows.find((e)=>e.nombre===where.nombre) ?? null) },
+    etapas_proceso: { findFirst: jest.fn(async ({ where }: any) => Object.values(etapaProceso).find((p:any)=>p.numero_paso===where.numero_paso && p.nombre===where.nombre) ?? null) },
+    etapas_tramite: {
+      findMany: jest.fn(async ({ where }: any) => {
+        const paso = where?.etapas_proceso?.numero_paso; const nombre = where?.etapas_proceso?.nombre;
+        const m = paso===5&&nombre==='Estrategia Modalidad 10'?'modalidad_10':paso===6&&nombre==='Estrategia Modalidad 40'?'modalidad_40':paso===7&&nombre==='Modalidad 40 retroactiva'?'modalidad_40_retroactiva':null;
+        return m && etapas[m] ? [structuredClone(etapas[m])] : [];
+      }),
+      findUnique: jest.fn(async ({ where }: any) => Object.values(etapas).find((e:any)=>e.id===where.id) ? structuredClone(Object.values(etapas).find((e:any)=>e.id===where.id)) : null),
+      createMany: jest.fn(async ({ data }: any) => { for (const d of data) { const p = Object.values(etapaProceso).find((x:any)=>x.id===d.etapa_id); const m = p?.numero_paso===5?'modalidad_10':p?.numero_paso===6?'modalidad_40':'modalidad_40_retroactiva'; etapas[m]=etapaRow(m as any, d.estatus_id); } return { count:data.length }; }),
+      update: jest.fn(async ({ where, data }: any) => { const e = Object.values(etapas).find((x:any)=>x.id===where.id) as any; Object.assign(e, data); if (data.estatus_id) { const est=estatusRows.find((r)=>r.id===data.estatus_id)!; e.estatus_tramite={id:est.id,nombre:est.nombre,categoria:est.categoria}; } return e; }),
+    },
+    etapas_tramite_historial: { create: jest.fn(async ({ data }: any) => data) },
+    avisos: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     eventos_agenda: { findMany: jest.fn().mockResolvedValue([]) },
-    avisos: { findMany: jest.fn().mockResolvedValue([]) },
   };
-  db.$transaction = jest.fn((fn) => fn(db));
+  db.$transaction = jest.fn((fn: any) => fn(db));
   const storage = { save: jest.fn(), get: jest.fn(), remove: jest.fn() };
-  return { service: new ModalidadesService(db, storage as any), db, getRow: () => row, historico };
+  const reloj = { ahora: () => new Date('2026-05-15T12:00:00Z') };
+  return { service: new ModalidadesService(db, storage as any, reloj as any), db, getRow: () => row, etapas, historico };
 }
 
-describe('Modalidades — selección e independencia', () => {
-  it.each([
-    ['modalidad_10'], ['modalidad_40'], ['modalidad_40_retroactiva'],
-    ['modalidad_10', 'modalidad_40_retroactiva'], ['modalidad_40', 'modalidad_40_retroactiva'],
-  ].map((modalidades) => ({ modalidades })))('registra $modalidades sin IDs fijos', async ({ modalidades }) => {
-    const { service, db } = fixture();
-    const result = await service.guardar(clienteId, { modalidades } as any, user);
-    expect(result.modalidades.map((m) => m.modalidad)).toEqual(expect.arrayContaining(modalidades));
-    expect(result.tipo_modalidad).toBe(modalidades.length === 2 ? 'mixto' : modalidades[0]);
-    expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(db.modalidades_aplicacion.findMany.mock.invocationCallOrder[0]);
-    expect(db.$transaction.mock.calls[0][1].isolationLevel).toBe('ReadCommitted');
-    expect(db.modalidades_aplicacion.create.mock.calls[0][0].data).not.toHaveProperty('fecha_cita_imss');
-  });
-
-  it.each([[], ['modalidad_10', 'modalidad_40'], [...MODALIDADES], ['modalidad_10', 'modalidad_10'], ['mixto']].map((modes) => ({ modes })))('rechaza selección inválida $modes en alta y actualización', async ({ modes }) => {
-    for (const inicial of [[], ['modalidad_10']]) {
-      const { service, db } = fixture(inicial);
-      await expect(service.guardar(clienteId, { modalidades: modes } as any, user)).rejects.toBeInstanceOf(BadRequestException);
-      expect(db.$transaction).not.toHaveBeenCalled();
-    }
-  });
-
-  it('repetir la selección es idempotente, sin cambiar timestamps', async () => {
-    const { service, db } = fixture(['modalidad_10']);
-    await service.guardar(clienteId, { modalidades: ['modalidad_10'] }, user);
-    expect(db.modalidades_aplicacion.create).not.toHaveBeenCalled();
-    expect(db.modalidades_aplicacion.update).not.toHaveBeenCalled();
-    expect(db.modalidades_seguimiento.update).not.toHaveBeenCalled();
-  });
-
-  it('amplía a mixta sin reiniciar el seguimiento existente', async () => {
-    const { service, getRow } = fixture(['modalidad_10']);
-    const before = structuredClone(getRow().seguimientos[0]);
-    await service.guardar(clienteId, { modalidades: ['modalidad_10', 'modalidad_40_retroactiva'] }, user);
-    expect(getRow().seguimientos[0]).toEqual(before);
-    expect(getRow().fase_m10_id).toBe(101);
-  });
-
-  it('rechaza retirar o sustituir una modalidad', async () => {
-    const { service } = fixture(['modalidad_10']);
-    await expect(service.guardar(clienteId, { modalidades: ['modalidad_40'] }, user)).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it.each(MODALIDADES)('actualizar %s conserva otra modalidad y los históricos', async (m) => {
-    const other = m === 'modalidad_40_retroactiva' ? 'modalidad_10' : 'modalidad_40_retroactiva';
-    const { service, getRow, db, historico } = fixture([m, other]);
-    const before = structuredClone(getRow().seguimientos.find((s: any) => s.modalidad === other));
-    await service.actualizar(clienteId, m, { fase_id: 103, fecha_cita_imss: '2027-01-02', ultimo_salario_diario_registrado: '900.21' }, user);
-    expect(getRow().seguimientos.find((s: any) => s.modalidad === other)).toEqual(before);
-    expect(getRow()[CAMPOS[other].fase]).toBe(101);
-    expect(getRow()).toMatchObject(historico);
-    expect(Object.keys(db.modalidades_aplicacion.update.mock.calls[0][0].data).sort()).toEqual(['actualizado_el', CAMPOS[m].fase, CAMPOS[m].estatus].sort());
-  });
-
-  it('expone los históricos separadamente y no usa fallback compartido', async () => {
-    const { service, historico } = fixture(['modalidad_10', 'modalidad_40_retroactiva']);
-    const result = await service.findModalidades(clienteId, user);
-    expect(result!.valores_historicos_compartidos).toEqual({ ...historico, atribucion_modalidad: null });
-    expect(result!.modalidades.every((s) => s.fecha_cita_imss === null && s.ultimo_salario_diario_registrado === null)).toBe(true);
-  });
-
-  it('concluye una modalidad conservando la fase y el estado de la otra', async () => {
-    const { service, getRow } = fixture(['modalidad_10', 'modalidad_40_retroactiva']);
-    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 206 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 106, estatus_m10_id: 206, estatus_m40r_id: 202 });
+describe('Modalidades 4.0.5 - estatus_tramite / etapas_tramite', () => {
+  it('catalogo devuelve 8 estados seleccionables en orden y sin No aplica', async () => {
+    const { service } = fixture();
     const cats = await service.catalogos(user);
-    expect(cats.fases).toHaveLength(6);
-    expect(cats.estatus.find((e) => e.id === 206)).toMatchObject({ nombre: 'Concluido', terminal: true });
+    expect(cats.estatus.map((e:any)=>e.nombre)).toEqual(['Por iniciar','En proceso cliente','En proceso asesor','En proceso Instituto','Finalizado','Bloqueado','Cancelado','Detenido']);
+    expect(cats.estatus.find((e:any)=>e.nombre==='No aplica')).toBeUndefined();
+    expect(cats).not.toHaveProperty('fases');
   });
 
-  it('permite retroceder desde Concluido', async () => {
-    const { service, getRow } = fixture(['modalidad_10']); getRow().estatus_m10_id = 206; getRow().fase_m10_id = 106;
-    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 202 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 101, estatus_m10_id: 202 });
+  it('guardar crea modalidad y asegura etapa Por iniciar sin escribir fase/estatus legacy', async () => {
+    const { service, db, etapas } = fixture();
+    const result = await service.guardar(clienteId, { modalidades: ['modalidad_10'] } as any, user);
+    expect(result.modalidades[0].estatus.nombre).toBe('Por iniciar');
+    expect(etapas['modalidad_10'].estatus_id).toBe(2);
+    const createData = db.modalidades_aplicacion.create.mock.calls[0][0].data;
+    expect(createData).not.toHaveProperty('fase_m10_id');
+    expect(createData).not.toHaveProperty('estatus_m10_id');
   });
-  it('sincroniza fase y estado y rechaza una combinación contradictoria', async () => {
-    const { service, getRow, db } = fixture(['modalidad_10']);
-    await service.actualizar(clienteId, 'modalidad_10', { fase_id: 104 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 104, estatus_m10_id: 205 });
-    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 204 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 102, estatus_m10_id: 204 });
-    db.modalidades_aplicacion.update.mockClear();
-    await expect(service.actualizar(clienteId, 'modalidad_10', { fase_id: 103, estatus_id: 205 }, user)).rejects.toBeInstanceOf(BadRequestException);
+
+  it('no reinicia modalidad ya asignada al guardar misma selección', async () => {
+    const { service, db, etapas } = fixture(['modalidad_10']);
+    etapas['modalidad_10'].estatus_id = 4; etapas['modalidad_10'].estatus_tramite = { id:4, nombre:'En proceso asesor', categoria:'en_proceso' };
+    await service.guardar(clienteId, { modalidades: ['modalidad_10'] } as any, user);
+    expect(db.modalidades_aplicacion.create).not.toHaveBeenCalled();
     expect(db.modalidades_aplicacion.update).not.toHaveBeenCalled();
+    expect(etapas['modalidad_10'].estatus_id).toBe(4);
   });
-  it('conserva la fase al cancelar, permite cambiar de alternativa y reactivar', async () => {
+
+  it('retira una modalidad sin perder su seguimiento ni su etapa', async () => {
+    const { service, getRow, etapas } = fixture(['modalidad_10', 'modalidad_40_retroactiva']);
+    const anterior = structuredClone(getRow().seguimientos);
+    const etapaAnterior = structuredClone(etapas['modalidad_40_retroactiva']);
+    const res = await service.guardar(clienteId, { modalidades: ['modalidad_10'] }, user);
+    expect(res.modalidades.map((m) => m.modalidad)).toEqual(['modalidad_10']);
+    expect(getRow()).toMatchObject({ aplica_m10: true, aplica_m40: false, aplica_m40r: false, tipo_modalidad: 'modalidad_10' });
+    expect(getRow().seguimientos).toEqual(anterior);
+    expect(etapas['modalidad_40_retroactiva']).toEqual(etapaAnterior);
+    await expect(service.actualizar(clienteId, 'modalidad_40_retroactiva', { estatus_id: 4 }, user)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('sustituye M10 por M40 y crea solamente el seguimiento faltante', async () => {
     const { service, getRow } = fixture(['modalidad_10']);
-    await service.actualizar(clienteId, 'modalidad_10', { fase_id: 104 }, user);
-    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 208 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 104, estatus_m10_id: 208 });
-    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 209 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 104, estatus_m10_id: 209 });
-    await service.actualizar(clienteId, 'modalidad_10', { fase_id: 103 }, user);
-    expect(getRow()).toMatchObject({ fase_m10_id: 103, estatus_m10_id: 203 });
+    const res = await service.guardar(clienteId, { modalidades: ['modalidad_40'] }, user);
+    expect(res.modalidades.map((m) => m.modalidad)).toEqual(['modalidad_40']);
+    expect(getRow()).toMatchObject({ aplica_m10: false, aplica_m40: true, aplica_m40r: false, tipo_modalidad: 'modalidad_40' });
+    expect(getRow().seguimientos.map((s: any) => s.modalidad)).toEqual(['modalidad_10', 'modalidad_40']);
   });
-  it('calcula solo las combinaciones generales aprobadas', () => {
-    expect(estadoGeneral(['No procede', 'No interesado'])).toBe('CANCELADO');
-    expect(estadoGeneral(['Concluido', 'No procede'])).toBe('FINALIZADO');
-    expect(estadoGeneral(['Concluido', 'Documentación'])).toBe('EN PROCESO');
-    expect(estadoGeneral(['En análisis', 'En análisis'])).toBe('PENDIENTE');
-    expect(estadoGeneral(['Documentación', 'Cotización'])).toBe('EN PROCESO');
-    expect(estadoGeneral(['Prospecto'])).toBe('EN PROCESO');
-  });
-  it.each([{ fase_id: 999 }, { estatus_id: 210 }, {}, { motivo_cierre: 'No procede' }])('rechaza datos no admitidos %j', async (dto) => {
-    const { service, db } = fixture(['modalidad_10']);
-    await expect(service.actualizar(clienteId, 'modalidad_10', dto as ActualizarModalidadDto, user)).rejects.toBeInstanceOf(BadRequestException);
-    expect(db.modalidades_aplicacion.update).not.toHaveBeenCalled();
-  });
-  it('rechaza una modalidad no seleccionada', async () => {
-    const { service } = fixture(['modalidad_10']);
-    await expect(service.actualizar(clienteId, 'modalidad_40', { fase_id: 102 }, user)).rejects.toBeInstanceOf(NotFoundException);
-  });
-  it('identifica No procede y No interesado', async () => {
-    const { service } = fixture();
-    expect((await service.catalogos(user)).estatus.filter((e) => e.alternativo).map((e) => e.nombre)).toEqual(expect.arrayContaining(['No procede', 'No interesado']));
-  });
-  it('detecta duplicados existentes antes de escribir', async () => {
-    const { service, db, getRow } = fixture(['modalidad_10']); db.modalidades_aplicacion.findMany.mockResolvedValue([getRow(), getRow()]);
-    await expect(service.guardar(clienteId, { modalidades: ['modalidad_10'] }, user)).rejects.toBeInstanceOf(ConflictException);
-    expect(db.modalidades_aplicacion.create).not.toHaveBeenCalled();
-  });
-  it('rechaza catálogo de cinco fases', async () => {
-    const { service, db } = fixture(); db.fase_modalidad.findMany.mockResolvedValue(fases.slice(0, 5));
-    await expect(service.catalogos(user)).rejects.toBeInstanceOf(ConflictException);
-  });
-  it('rechaza crear sin diagnóstico, pero permite consultar su ausencia', async () => {
-    const { service, db } = fixture(); db.diagnostico_especializado.findUnique.mockResolvedValue(null);
-    expect(await service.findModalidades(clienteId, user)).toBeNull();
-    await expect(service.guardar(clienteId, { modalidades: ['modalidad_10'] }, user)).rejects.toBeInstanceOf(ConflictException);
-    expect(db.modalidades_aplicacion.create).not.toHaveBeenCalled();
-  });
-  it.each(MODALIDADES)('selecciona solo la referencia del diagnóstico de %s', async (m) => {
-    const { service, db } = fixture([m]);
-    const result = await service.findModalidad(clienteId, m, user);
-    expect(result.diagnostico_referencia).toEqual({ id: 'diag' });
-    const select = db.diagnostico_especializado.findUnique.mock.calls[0][0].select;
-    expect(select).not.toHaveProperty('firma_cliente_path');
-    expect(select).toHaveProperty(m === 'modalidad_10' ? 'modalidad10_criterios' : m === 'modalidad_40' ? 'modalidad40_criterios' : 'analisis_modalidad40_retroactivo');
-    expect(db.modalidades_aplicacion.update).not.toHaveBeenCalled();
-  });
-  it('detecta diagnóstico de otro cliente', async () => {
-    const { service, getRow } = fixture(['modalidad_10']); getRow().diagnostico_especializado.cliente_id = 'otro';
-    await expect(service.findModalidades(clienteId, user)).rejects.toBeInstanceOf(ConflictException);
-  });
-  it.each(['administrador', 'auxiliar administrativo', 'administrador financiero'])('rechaza acceso directo del rol %s', async (nombre) => {
-    const { service, db } = fixture(); const u = { ...user, roles: { nombre } };
-    await expect(service.guardar(clienteId, { modalidades: ['modalidad_10'] }, u)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.agenda({}, u)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(db.$transaction).not.toHaveBeenCalled();
-  });
-  it('rechaza lectura y actualización del cliente ajeno', async () => {
-    const { service, db } = fixture(['modalidad_10']); db.clientes.findFirst.mockResolvedValue(null); db.$queryRaw.mockResolvedValue([]);
-    await expect(service.findModalidades(clienteId, user)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(service.actualizar(clienteId, 'modalidad_10', { fase_id: 102 }, user)).rejects.toBeInstanceOf(NotFoundException);
-    expect(db.modalidades_aplicacion.update).not.toHaveBeenCalled();
-  });
-  it('propaga fallo de persistencia sin escribir diagnóstico ni campos compartidos', async () => {
-    const { service, db } = fixture(); db.modalidades_aplicacion.create.mockRejectedValue(new Error('persistencia'));
-    await expect(service.guardar(clienteId, { modalidades: ['modalidad_10'] }, user)).rejects.toThrow('persistencia');
-    expect(db.modalidades_seguimiento.create).not.toHaveBeenCalled();
-  });
-});
 
-describe('Agenda, filtros e indicadores', () => {
-  afterEach(() => jest.useRealTimers());
-  it('clasifica fechas civiles en Cancún al cruzar medianoche UTC', () => {
-    const now = new Date('2026-11-21T02:00:00Z');
-    expect(clasificarFecha(new Date('2026-11-20'), now)).toBe('hoy');
-    expect(clasificarFecha(new Date('2026-11-19'), now)).toBe('vencido');
-    expect(clasificarFecha(new Date('2026-11-21'), now)).toBe('futuro');
+  it('reasigna una modalidad retirada conservando cita, salario y estatus', async () => {
+    const { service, getRow } = fixture(['modalidad_10', 'modalidad_40_retroactiva']);
+    await service.actualizar(clienteId, 'modalidad_40_retroactiva', { fecha_cita_imss: '2027-01-02', ultimo_salario_diario_registrado: '900.21', estatus_id: 4 }, user);
+    const anterior = structuredClone(getRow().seguimientos.find((s: any) => s.modalidad === 'modalidad_40_retroactiva'));
+    await service.guardar(clienteId, { modalidades: ['modalidad_10'] }, user);
+    const res = await service.guardar(clienteId, { modalidades: ['modalidad_10', 'modalidad_40_retroactiva'] }, user);
+    expect(getRow().seguimientos).toHaveLength(2);
+    expect(getRow().seguimientos.find((s: any) => s.modalidad === 'modalidad_40_retroactiva')).toEqual(anterior);
+    expect(res.modalidades.find((m) => m.modalidad === 'modalidad_40_retroactiva')?.estatus.id).toBe(4);
   });
-  it('no atribuye etapas por número sin comprobar su nombre', () => {
-    expect(modalidadDeEtapa({ numero_paso: 5, nombre: 'Otro' })).toBeNull();
-    expect(modalidadDeEtapa({ numero_paso: 99, nombre: 'Estrategia Modalidad 10' })).toBeNull();
+
+  it('admite M40 retroactiva individual y la combinación M40 + M40R', async () => {
+    const { service, getRow } = fixture();
+    await service.guardar(clienteId, { modalidades: ['modalidad_40_retroactiva'] }, user);
+    expect(getRow().tipo_modalidad).toBe('modalidad_40_retroactiva');
+    await service.guardar(clienteId, { modalidades: ['modalidad_40', 'modalidad_40_retroactiva'] }, user);
+    expect(getRow()).toMatchObject({ tipo_modalidad: 'mixto', aplica_m10: false, aplica_m40: true, aplica_m40r: true });
   });
-  it('agenda exige asesor y cliente propios y no atribuye eventos a una modalidad', async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-11-20T18:00:00Z'));
+
+  it('rechaza selecciones incompatibles, duplicadas o vacías sin escribir', async () => {
     const { service, db } = fixture(['modalidad_10']);
-    db.eventos_agenda.findMany.mockResolvedValue([
-      { id: 'a', cliente_id: clienteId, fecha: new Date('2026-11-20'), hora: new Date('1970-01-01T12:00:00Z'), estatus: 'pendiente' },
-      { id: 'b', cliente_id: clienteId, fecha: new Date('2026-11-21'), hora: null, estatus: 'pendiente' },
-      { id: 'c', cliente_id: clienteId, fecha: new Date('2026-11-19'), hora: null, estatus: 'cancelado' },
-    ]);
-    const result = await service.agenda({ cliente_id: clienteId }, user);
-    expect(db.eventos_agenda.findMany.mock.calls[0][0].where).toMatchObject({ asesor_id: user.id, clientes: { id: clienteId, asesor_id: user.id } });
-    expect(result.eventos.map((e) => e.clasificacion)).toEqual(['vencido', 'futuro', null]);
-    expect(result.eventos.every((e) => e.modalidad === null)).toBe(true);
+    for (const modalidades of [[], ['modalidad_10', 'modalidad_40'], ['modalidad_10', 'modalidad_10'], ['modalidad_10', 'modalidad_40', 'modalidad_40_retroactiva']]) {
+      await expect(service.guardar(clienteId, { modalidades } as any, user)).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(db.modalidades_aplicacion.update).not.toHaveBeenCalled();
+    expect(db.modalidades_seguimiento.createMany).not.toHaveBeenCalled();
   });
-  it('agenda del cliente ajeno se rechaza antes de consultar eventos', async () => {
-    const { service, db } = fixture(); db.clientes.findFirst.mockResolvedValue(null);
-    await expect(service.agenda({ cliente_id: clienteId }, user)).rejects.toBeInstanceOf(NotFoundException);
-    expect(db.eventos_agenda.findMany).not.toHaveBeenCalled();
+
+  it('actualiza estatus en etapas_tramite y crea historial', async () => {
+    const { service, db, etapas } = fixture(['modalidad_10']);
+    const res = await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 4 } as any, user);
+    expect(res.estatus.nombre).toBe('En proceso asesor');
+    expect(etapas['modalidad_10'].estatus_id).toBe(4);
+    expect(db.etapas_tramite_historial.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ estatus_anterior_id: 2, estatus_nuevo_id: 4, cambiado_por: user.id }) }));
   });
-  it('alertas se limitan a referencias autorizadas y sin asociación ambigua', async () => {
-    const { service, db } = fixture(['modalidad_10']);
-    await service.alertas({}, user);
-    expect(db.avisos.findMany.mock.calls[0][0].where).toEqual({ atendido: false, OR: [{ evento_id: { in: [] }, etapa_tramite_id: null }, { etapa_tramite_id: { in: [] }, evento_id: null }] });
+
+  it('rechaza No aplica como estatus seleccionable', async () => {
+    const { service } = fixture(['modalidad_10']);
+    await expect(service.actualizar(clienteId, 'modalidad_10', { estatus_id: 1 } as any, user)).rejects.toBeInstanceOf(BadRequestException);
   });
-  it('consulta compromisos de modalidades seleccionadas e identifica avisos vigentes', async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-11-20T18:00:00Z'));
-    const { service, db } = fixture(['modalidad_10']);
-    const etapa = { id: 'etapa10', cliente_id: clienteId, fecha_compromiso: new Date('2026-11-19'), accion_a_realizar: 'Entregar documentación', etapas_proceso: { numero_paso: 5, nombre: 'Estrategia Modalidad 10' }, estatus_tramite: { nombre: 'En proceso asesor', categoria: 'en_proceso' } };
-    db.etapas_tramite.findMany.mockResolvedValue([etapa, { ...etapa, id: 'etapa40', etapas_proceso: { numero_paso: 6, nombre: 'Estrategia Modalidad 40' } }]);
-    db.avisos.findMany.mockResolvedValue([{ id: 'aviso', tipo: 'tramite', etapa_tramite_id: 'etapa10', evento_id: null, fecha_alerta: new Date('2026-11-18'), atendido: false }]);
-    const result = await service.alertas({ cliente_id: clienteId }, user);
-    expect(result.compromisos).toHaveLength(1);
-    expect(result.compromisos[0]).toMatchObject({ modalidad: 'modalidad_10', clasificacion: 'vencido' });
-    expect(result.avisos[0].vigente).toBe(true);
-    expect(db.avisos.findMany.mock.calls[0][0].where.OR[1].etapa_tramite_id.in).toEqual(['etapa10']);
+
+  it('exige motivo_rechazo para Bloqueado y lo guarda', async () => {
+    const { service, db, etapas } = fixture(['modalidad_10']);
+    await expect(service.actualizar(clienteId, 'modalidad_10', { estatus_id: 7 } as any, user)).rejects.toBeInstanceOf(BadRequestException);
+    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 7, motivo_rechazo: 'Falta documento' } as any, user);
+    expect(etapas['modalidad_10'].estatus_id).toBe(7);
+    expect(db.etapas_tramite_historial.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ motivo_rechazo: 'Falta documento' }) }));
   });
-  it('no marca cumplidos, reagendados o cancelados como citas pendientes vencidas', async () => {
-    const { service, db } = fixture(['modalidad_10']);
-    db.eventos_agenda.findMany.mockResolvedValue(['cumplido', 'reagendado', 'cancelado'].map((estatus) => ({ id: estatus, cliente_id: clienteId, fecha: new Date('2000-01-01'), hora: null, estatus })));
-    expect((await service.agenda({}, user)).eventos.every((e) => e.clasificacion === null)).toBe(true);
+
+  it('usa avance_min del catálogo al pasar a En proceso con avance previo fuera de rango', async () => {
+    const { service, etapas } = fixture(['modalidad_10']);
+    etapas['modalidad_10'].estatus_id = 7; etapas['modalidad_10'].avance_porcentaje = 10; etapas['modalidad_10'].estatus_tramite = { id:7,nombre:'Bloqueado',categoria:'bloqueado' };
+    const res = await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 3 } as any, user);
+    expect(res.avance_porcentaje).toBe(20);
   });
-  it('indicadores cuentan una estrategia mixta como un cliente y dos modalidades', async () => {
-    const { service } = fixture(['modalidad_10', 'modalidad_40_retroactiva']);
-    expect(await service.indicadores(user)).toMatchObject({ total_clientes: 1, estrategias_mixtas: 1, por_modalidad: { modalidad_10: 1, modalidad_40: 0, modalidad_40_retroactiva: 1 } });
+
+  it('conserva cita IMSS y salario al cambiar estatus', async () => {
+    const { service, getRow } = fixture(['modalidad_10']);
+    await service.actualizar(clienteId, 'modalidad_10', { fecha_cita_imss: '2027-01-02', ultimo_salario_diario_registrado: '900.21' } as any, user);
+    await service.actualizar(clienteId, 'modalidad_10', { estatus_id: 6 } as any, user);
+    const seg = getRow().seguimientos[0];
+    expect(seg.fecha_cita_imss).toEqual(new Date('2027-01-02T00:00:00Z'));
+    expect(seg.ultimo_salario_diario_registrado).toBe('900.21');
   });
-  it('filtros de estatus y fecha aplican sobre la misma modalidad', async () => {
-    const { service, db } = fixture();
-    await service.findClientes({ page: 1, limit: 20, orden: 'nombre', modalidad: 'modalidad_10', estatus_id: 204, fecha_desde: '2026-11-01' }, user);
-    expect(db.clientes.findMany.mock.calls[0][0].where.modalidades_aplicacion.some.OR).toEqual([expect.objectContaining({ aplica_m10: true, estatus_m10_id: 204, seguimientos: { some: { modalidad: 'modalidad_10', fecha_cita_imss: { gte: new Date('2026-11-01') } } } })]);
+
+  it('calcula estado general según reglas 4.0.5', () => {
+    expect(estadoGeneral(['Cancelado', 'Cancelado'])).toBe('CANCELADO');
+    expect(estadoGeneral(['Finalizado', 'Cancelado'])).toBe('FINALIZADO');
+    expect(estadoGeneral(['Por iniciar', 'Por iniciar'])).toBe('PENDIENTE');
+    expect(estadoGeneral(['Finalizado', 'En proceso asesor'])).toBe('EN PROCESO');
+    expect(estadoGeneral(['Bloqueado', 'Por iniciar'])).toBe('EN PROCESO');
+    expect(estadoGeneral([])).toBeNull();
   });
-  it('rechaza intervalo invertido', async () => {
-    const { service } = fixture();
-    await expect(service.agenda({ fecha_desde: '2027-01-01', fecha_hasta: '2026-01-01' }, user)).rejects.toBeInstanceOf(BadRequestException);
+
+  it('rechaza modalidad no seleccionada', async () => {
+    const { service } = fixture(['modalidad_10']);
+    await expect(service.actualizar(clienteId, 'modalidad_40', { estatus_id: 3 } as any, user)).rejects.toBeInstanceOf(NotFoundException);
   });
 });

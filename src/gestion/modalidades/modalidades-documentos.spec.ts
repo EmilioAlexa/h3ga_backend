@@ -13,7 +13,7 @@ const etapa = { cliente_id: clienteId, etapas_proceso: { numero_paso: 5, nombre:
 const documento = { id: documentoId, cliente_id: clienteId, etapa_tramite_id: etapaId, archivo_path: '55555555-5555-4555-8555-555555555555.pdf', nombre_archivo_original: 'constancia.pdf', mime_type: 'application/pdf', estatus: null, numero_referencia: null, observaciones: null, fecha_carga: new Date(), subido_por: asesor.id, tipo_documento_id: 1, tipo_documento: { nombre: 'Constancia' }, etapa_tramite: etapa, _count: { envios_documento: 0, serviciosComplementariosDocumentos: 0 } };
 const { archivo_path: _archivoPath, _count: _references, ...documentoPublico } = documento;
 void _archivoPath; void _references;
-const aplicacion = { id: 'app', cliente_id: clienteId, diagnostico_especializado: { cliente_id: clienteId }, tipo_modalidad: modalidad, aplica_m10: true, aplica_m40: false, aplica_m40r: false, fase_m10_id: 1, estatus_m10_id: 1, fase_m40_id: null, estatus_m40_id: null, fase_m40r_id: null, estatus_m40r_id: null, seguimientos: [{ modalidad }] };
+const aplicacion = { id: 'app', cliente_id: clienteId, diagnostico_especializado: { cliente_id: clienteId }, tipo_modalidad: 'modalidad_10', aplica_m10: true, aplica_m40: false, aplica_m40r: false, fase_m10_id: null, estatus_m10_id: null, fase_m40_id: null, estatus_m40_id: null, fase_m40r_id: null, estatus_m40r_id: null, seguimientos: [{ modalidad, fecha_cita_imss:null, ultimo_salario_diario_registrado:null, motivo_cierre:null, creado_el:new Date(), actualizado_el:new Date(), creado_por:null, actualizado_por:null }] };
 
 function fixture() {
   const db = {
@@ -22,7 +22,11 @@ function fixture() {
     $transaction: jest.fn(),
     clientes: { findFirst: jest.fn().mockResolvedValue({ id: clienteId }) },
     modalidades_aplicacion: { findMany: jest.fn().mockResolvedValue([aplicacion]) },
-    etapas_tramite: { findMany: jest.fn().mockResolvedValue([{ id: etapaId }]) },
+    estatus_tramite: { findMany: jest.fn().mockResolvedValue([{id:2,nombre:'Por iniciar',categoria:'pendiente',avance_min:null},{id:3,nombre:'En proceso cliente',categoria:'en_proceso',avance_min:20},{id:4,nombre:'En proceso asesor',categoria:'en_proceso',avance_min:20},{id:5,nombre:'En proceso Instituto',categoria:'en_proceso',avance_min:20},{id:6,nombre:'Finalizado',categoria:'finalizado',avance_min:null},{id:7,nombre:'Bloqueado',categoria:'bloqueado',avance_min:null},{id:8,nombre:'Cancelado',categoria:'cancelado',avance_min:null},{id:9,nombre:'Detenido',categoria:'detenido',avance_min:null}]), findFirst: jest.fn().mockResolvedValue({id:2,nombre:'Por iniciar',categoria:'pendiente',avance_porcentaje_fijo:10}) },
+    etapas_proceso: { findFirst: jest.fn().mockResolvedValue({ id: 50, numero_paso: 5, nombre: 'Estrategia Modalidad 10' }) },
+    etapas_tramite_historial: { create: jest.fn() },
+    avisos: { updateMany: jest.fn() },
+    etapas_tramite: { findMany: jest.fn().mockResolvedValue([{ id: etapaId, cliente_id: clienteId, estatus_id: 2, avance_porcentaje: 10, accion_a_realizar: null, fecha_compromiso: null, fecha_completada: null, estatus_tramite: { id:2, nombre:'Por iniciar', categoria:'pendiente' } }]), findUnique: jest.fn().mockResolvedValue({ id: etapaId, cliente_id: clienteId, estatus_id: 2, avance_porcentaje: 10, accion_a_realizar: null, fecha_compromiso: null, fecha_completada: null, estatus_tramite: { id:2, nombre:'Por iniciar', categoria:'pendiente' } }), createMany: jest.fn().mockResolvedValue({count:1}), update: jest.fn() },
     tipo_documento: { findFirst: jest.fn().mockResolvedValue({ id: 1, nombre: 'Acta de nacimiento certificada' }) },
     documentos_clientes: {
       findMany: jest.fn().mockResolvedValue([documentoPublico]),
@@ -34,7 +38,8 @@ function fixture() {
   };
   db.$transaction.mockImplementation((work) => work(db));
   const storage = { save: jest.fn().mockResolvedValue('nueva.pdf'), get: jest.fn().mockResolvedValue({ stream: { destroy: jest.fn() } }), remove: jest.fn().mockResolvedValue(undefined) };
-  return { db, storage, service: new ModalidadesService(db as never, storage as never) };
+  const reloj = { ahora: () => new Date('2026-05-15T12:00:00Z') };
+  return { db, storage, service: new ModalidadesService(db as never, storage as never, reloj as any) };
 }
 
 describe('Documentos propios de Modalidades', () => {
@@ -120,7 +125,7 @@ describe('Documentos propios de Modalidades', () => {
     const ajeno = fixture(); ajeno.db.clientes.findFirst.mockResolvedValue(null);
     await expect(ajeno.service.listarDocumentos(clienteId, modalidad, asesor)).rejects.toBeInstanceOf(NotFoundException);
     expect(ajeno.db.documentos_clientes.findMany).not.toHaveBeenCalled();
-    const modalidadAjena = fixture(); modalidadAjena.db.modalidades_aplicacion.findMany.mockResolvedValue([{ ...aplicacion, tipo_modalidad: 'modalidad_40', aplica_m10: false, aplica_m40: true, fase_m10_id: null, estatus_m10_id: null, fase_m40_id: 1, estatus_m40_id: 1, seguimientos: [{ modalidad: 'modalidad_40' }] }]);
+    const modalidadAjena = fixture(); modalidadAjena.db.modalidades_aplicacion.findMany.mockResolvedValue([{ ...aplicacion, tipo_modalidad: 'modalidad_40', aplica_m10: false, aplica_m40: true, fase_m10_id: null, estatus_m10_id: null, fase_m40_id: 1, estatus_m40_id: 1, seguimientos: [{ modalidad: 'modalidad_40', fecha_cita_imss:null, ultimo_salario_diario_registrado:null, motivo_cierre:null, creado_el:new Date(), actualizado_el:new Date(), creado_por:null, actualizado_por:null }] }]);
     await expect(modalidadAjena.service.listarDocumentos(clienteId, modalidad, asesor)).rejects.toBeInstanceOf(NotFoundException);
     const etapaAjena = fixture(); etapaAjena.db.documentos_clientes.findMany.mockResolvedValue([{ ...documentoPublico, etapa_tramite: { ...etapa, cliente_id: 'otro' } }]);
     await expect(etapaAjena.service.listarDocumentos(clienteId, modalidad, asesor)).rejects.toBeInstanceOf(ConflictException);
