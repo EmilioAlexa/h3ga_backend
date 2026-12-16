@@ -20,7 +20,12 @@ export class BajaSolicitudDto {
 }
 export class CrearAlertaDto {
   @ApiProperty({ maxLength: 4000 }) @Transform(({ value }) => typeof value === 'string' ? value.trim() : value) @IsString() @IsNotEmpty() @MaxLength(4000) motivo: string;
-  @ApiProperty({ format: 'date', example: '2026-12-01' }) @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) fecha: string;
+  @ApiProperty({ format: 'date', example: '2026-12-18' }) @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) fecha: string;
+  @ApiProperty({ example: '10:30', description: 'Hora en formato 24 horas HH:mm o HH:mm:ss.' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, { message: 'La hora debe tener formato HH:mm o HH:mm:ss (24 horas)' })
+  hora: string;
 }
 export class SeguimientoDto {
   @ApiPropertyOptional() @ValidateIf((_, v) => v !== undefined) @IsInt() @Min(1) @Max(32767) estatus_id?: number;
