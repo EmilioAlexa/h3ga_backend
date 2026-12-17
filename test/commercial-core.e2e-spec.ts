@@ -17,15 +17,14 @@ describe('I3 con PostgreSQL local aislado', () => {
   let prisma: PrismaService;
   let jwt: JwtService;
   let serviceId: number;
+  let contractStateId: number; // solo para inserciones directas en base: el alta por API ya no recibe estado (#104, #129)
   let currentYear: number;
   const serviceIds: Record<'APD' | 'M10' | 'M40' | 'M40R', number> = {} as Record<'APD' | 'M10' | 'M40' | 'M40R', number>;
-  let contractStateId: number;
   let advisorId: string;
   let adminId: string;
   let financialId: string;
   const createdRoleIds: number[] = [];
   const createdServiceIds: number[] = [];
-  const createdStateIds: number[] = [];
   const createdUserIds: string[] = [];
   const createdClientIds: string[] = [];
   const createdContractIds: string[] = [];
@@ -107,7 +106,6 @@ describe('I3 con PostgreSQL local aislado', () => {
   const contractBody = (clienteId: string, selectedServiceId = serviceId) => ({
     cliente_id: clienteId,
     servicio_id: selectedServiceId,
-    estado_contrato_id: contractStateId,
     fecha_contrato: '2026-11-17',
   });
 
@@ -154,15 +152,9 @@ describe('I3 con PostgreSQL local aislado', () => {
       if (!existing) createdServiceIds.push(created.id);
     }
     serviceId = serviceIds.APD;
-    const state = await prisma.estados_contratos.findFirst({ orderBy: { id: 'asc' } });
-    if (state) contractStateId = state.id;
-    else {
-      const created = await prisma.estados_contratos.create({
-        data: { nombre: `${runPrefix} estado`, orden: 1 },
-      });
-      contractStateId = created.id;
-      createdStateIds.push(created.id);
-    }
+    const activo = await prisma.estados_contratos.findUnique({ where: { nombre: 'Activo' } });
+    if (!activo) throw new Error('Falta el estado de contrato Activo (migración de la semilla de Finanzas)');
+    contractStateId = activo.id;
   }, 30_000);
 
   afterAll(async () => {
@@ -184,9 +176,6 @@ describe('I3 con PostgreSQL local aislado', () => {
       if (prisma && contadoresAntes) await restaurarContadores(prisma, contadoresAntes);
       if (prisma && createdServiceIds.length) {
         await prisma.servicios.deleteMany({ where: { id: { in: createdServiceIds } } });
-      }
-      if (prisma && createdStateIds.length) {
-        await prisma.estados_contratos.deleteMany({ where: { id: { in: createdStateIds } } });
       }
       if (prisma && createdRoleIds.length) {
         await prisma.roles.deleteMany({ where: { id: { in: createdRoleIds } } });
@@ -220,7 +209,7 @@ describe('I3 con PostgreSQL local aislado', () => {
         .set('Authorization', `Bearer ${advisorToken}`)
         .send(contractBody(clientId, serviceIds[code])).expect(201);
       createdContractIds.push(response.body.id);
-      expect(response.body.folio).toBe(`${code === 'APD' ? '' : code}${currentYear}00001`);
+      expect(response.body.folio).toBe(`${code === 'APD' ? '' : code}${currentYear}000001`);
       expect(response.body.servicio_id).toBe(serviceIds[code]);
     }
     const secondClientId = await createClient();
@@ -228,7 +217,7 @@ describe('I3 con PostgreSQL local aislado', () => {
       .set('Authorization', `Bearer ${advisorToken}`)
       .send(contractBody(secondClientId, serviceIds.APD)).expect(201);
     createdContractIds.push(second.body.id);
-    expect(second.body.folio).toBe(`${currentYear}00002`);
+    expect(second.body.folio).toBe(`${currentYear}000002`);
     expect((await prisma.folios_contrato_contadores.findUnique({
       where: { servicio_id_anio: { servicio_id: serviceIds.APD, anio: currentYear - 1 } },
     }))?.ultimo).toBe(968n);
@@ -248,6 +237,7 @@ describe('I3 con PostgreSQL local aislado', () => {
     await expect(prisma.contratos.create({
       data: {
         ...body,
+        estado_contrato_id: contractStateId,
         asesor_id: advisorId,
         folio: `  ${String(created.body.folio).toLowerCase()}  `,
         fecha_contrato: new Date('2026-11-17'),
@@ -261,10 +251,11 @@ describe('I3 con PostgreSQL local aislado', () => {
     const before = await prisma.folios_contrato_contadores.findUniqueOrThrow({
       where: { servicio_id_anio: { servicio_id: serviceIds.APD, anio: currentYear } },
     });
-    const nextFolio = `${currentYear}${(before.ultimo + 1n).toString().padStart(5, '0')}`;
+    const nextFolio = `${currentYear}${(before.ultimo + 1n).toString().padStart(6, '0')}`;
     const collision = await prisma.contratos.create({
       data: {
         ...contractBody(clientId, serviceIds.M10),
+        estado_contrato_id: contractStateId,
         asesor_id: advisorId,
         folio: nextFolio,
         fecha_contrato: new Date('2026-11-17'),
@@ -332,7 +323,7 @@ describe('I3 con PostgreSQL local aislado', () => {
     responses.forEach((response) => createdContractIds.push(response.body.id));
     const folios = responses.map((response) => response.body.folio).sort();
     const expected = Array.from({ length: 6 }, (_, index) =>
-      `${currentYear}${(before.ultimo + BigInt(index + 1)).toString().padStart(5, '0')}`);
+      `${currentYear}${(before.ultimo + BigInt(index + 1)).toString().padStart(6, '0')}`);
     expect(folios).toEqual(expected);
     const after = await prisma.folios_contrato_contadores.findUniqueOrThrow({
       where: { servicio_id_anio: { servicio_id: serviceIds.APD, anio: currentYear } },
