@@ -100,7 +100,12 @@ type EtapaModalidadRow = {
   accion_a_realizar: string | null;
   fecha_compromiso: Date | null;
   fecha_completada: Date | null;
-  estatus_tramite: { id: number; nombre: string; categoria: string };
+  motivo_rechazo: string | null;
+  estatus_tramite: {
+    id: number;
+    nombre: string;
+    categoria: string;
+  };
 };
 type EstatusCatalogo = {
   id: number;
@@ -152,6 +157,7 @@ export class ModalidadesService {
         accion_a_realizar: true,
         fecha_compromiso: true,
         fecha_completada: true,
+        motivo_rechazo: true,
         estatus_tramite: {
           select: { id: true, nombre: true, categoria: true },
         },
@@ -719,7 +725,7 @@ export class ModalidadesService {
         fecha_cita_imss: datos.fecha_cita_imss,
         ultimo_salario_diario_registrado:
           datos.ultimo_salario_diario_registrado,
-        motivo_cierre: datos.motivo_cierre,
+        motivo_cierre: nombre === 'Bloqueado' ? etapa.motivo_rechazo : null,
         creado_el: datos.creado_el,
         actualizado_el: datos.actualizado_el,
         creado_por: datos.creado_por,
@@ -883,6 +889,7 @@ export class ModalidadesService {
           accion_a_realizar: true,
           fecha_compromiso: true,
           fecha_completada: true,
+          motivo_rechazo: true,
           estatus_tramite: {
             select: { id: true, nombre: true, categoria: true },
           },
@@ -919,9 +926,15 @@ export class ModalidadesService {
             'La etapa de la modalidad tiene un estatus incompatible',
           );
         const cambiaEstatus = dto.estatus_id !== etapaActual.estatus_id;
-        const motivo = dto.motivo_rechazo?.trim();
-        if (cambiaEstatus && nuevo === 'Bloqueado' && !motivo)
+
+        const motivo =
+          dto.motivo_rechazo !== undefined
+            ? dto.motivo_rechazo?.trim()
+            : etapaActual.motivo_rechazo?.trim();
+
+        if (nuevo === 'Bloqueado' && !motivo) {
           throw new BadRequestException('Bloqueado requiere motivo_rechazo.');
+        }
         const cambios: Prisma.etapas_tramiteUncheckedUpdateInput = {
           actualizado_el: new Date(),
         };
@@ -949,7 +962,6 @@ export class ModalidadesService {
             } else throw error;
           }
           cambios.estatus_id = dto.estatus_id;
-          if (nuevo === 'Bloqueado') cambios.motivo_rechazo = motivo;
           if (nuevo === 'Finalizado')
             cambios.fecha_completada = new Date(
               `${fechaLocal(this.reloj.ahora())}T00:00:00.000Z`,
@@ -958,6 +970,9 @@ export class ModalidadesService {
             cambios.fecha_completada = null;
           if (esReactivacion(anterior, nuevo))
             cambios.reactivado_en = new Date();
+        }
+        if (nuevo === 'Bloqueado') {
+          cambios.motivo_rechazo = motivo ?? null;
         }
         await tx.etapas_tramite.update({
           where: { id: etapaActual.id },
@@ -1043,11 +1058,18 @@ export class ModalidadesService {
     };
   }
 
-    private normalizarBusqueda(texto: string): string {
-    return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  private normalizarBusqueda(texto: string): string {
+    return texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
   }
 
-  private async clientesIdsPorBusqueda(asesorId: string, q: string): Promise<string[] | null> {
+  private async clientesIdsPorBusqueda(
+    asesorId: string,
+    q: string,
+  ): Promise<string[] | null> {
     const tokens = this.normalizarBusqueda(q).split(/\s+/).filter(Boolean);
     if (!tokens.length) return null;
     // Búsqueda insensible a mayúsculas/acentos sin depender de extensión unaccent.
@@ -1071,7 +1093,9 @@ export class ModalidadesService {
     assertAsesor(user);
     const rango = this.intervalo(q.fecha_desde, q.fecha_hasta);
     if (q.modalidad && q.combinacion)
-      throw new BadRequestException('Utilice modalidad o combinación, no ambos filtros');
+      throw new BadRequestException(
+        'Utilice modalidad o combinación, no ambos filtros',
+      );
     const cats = await this.catalogos(user);
     if (
       q.estatus_id !== undefined &&
@@ -1083,14 +1107,19 @@ export class ModalidadesService {
     const modes = q.modalidad ? [q.modalidad] : [...MODALIDADES];
     const filtro: Prisma.modalidades_aplicacionWhereInput = {
       ...(q.combinacion === 'mixto'
-        ? { OR: [{ aplica_m10: true, aplica_m40: false, aplica_m40r: true }, { aplica_m10: false, aplica_m40: true, aplica_m40r: true }] }
-        : q.combinacion
         ? {
-            aplica_m40r: true,
-            aplica_m10: q.combinacion === 'm10_m40r',
-            aplica_m40: q.combinacion === 'm40_m40r',
+            OR: [
+              { aplica_m10: true, aplica_m40: false, aplica_m40r: true },
+              { aplica_m10: false, aplica_m40: true, aplica_m40r: true },
+            ],
           }
-        : {}),
+        : q.combinacion
+          ? {
+              aplica_m40r: true,
+              aplica_m10: q.combinacion === 'm10_m40r',
+              aplica_m40: q.combinacion === 'm40_m40r',
+            }
+          : {}),
       OR: modes.map((m) => {
         const cfg = CAMPOS[m];
         return {
@@ -1120,7 +1149,9 @@ export class ModalidadesService {
         };
       }),
     };
-    const idsBusqueda = q.q ? await this.clientesIdsPorBusqueda(user.id, q.q) : null;
+    const idsBusqueda = q.q
+      ? await this.clientesIdsPorBusqueda(user.id, q.q)
+      : null;
     const where: Prisma.clientesWhereInput = {
       asesor_id: user.id,
       modalidades_aplicacion: { some: filtro },
