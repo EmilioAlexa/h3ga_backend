@@ -24,6 +24,13 @@ export class QueryProcesoFinalClientesDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
+  @Min(8)
+  @Max(14)
+  etapa_paso?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
   @Min(1)
   @Max(32767)
   estatus_id?: number;

@@ -276,29 +276,48 @@ describe('ServiciosComplementariosService', () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente', estatus_id: 8 });
     await expect(service.seguimiento('t', { estatus_id: 2 }, asesor)).rejects.toBeInstanceOf(ConflictException);
   });
-  it('crea evento, aviso y vínculo de alerta del cliente autorizado', async () => {
+  it('crea evento, aviso y vinculo de alerta del cliente autorizado con hora normalizada', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
-    const result = await service.alerta('t', { motivo: ' Seguimiento ', fecha: '2026-12-01' }, asesor);
-    expect(db.eventos_agenda.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ cliente_id: 'cliente', asesor_id: 'asesor', motivo: 'Seguimiento', fecha: new Date('2026-12-01T00:00:00.000Z') }) }));
+    db.eventos_agenda.create.mockResolvedValue({ id: 'evento', fecha: new Date('2026-12-01T00:00:00.000Z'), hora: new Date('1970-01-01T10:30:00.000Z'), motivo: 'Seguimiento', estatus: 'pendiente' });
+    const result = await service.alerta('t', { motivo: ' Seguimiento ', fecha: '2026-12-01', hora: '10:30' }, asesor);
+    expect(db.eventos_agenda.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ cliente_id: 'cliente', asesor_id: 'asesor', motivo: 'Seguimiento', fecha: new Date('2026-12-01T00:00:00.000Z'), hora: new Date('1970-01-01T10:30:00.000Z'), estatus: 'pendiente' }) }));
     expect(db.avisos.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ tipo: 'tramite', evento_id: 'evento', fecha_alerta: new Date('2026-12-01T05:00:00.000Z') }) }));
     expect(db.servicios_complementarios_avisos.create).toHaveBeenCalledWith(expect.objectContaining({ data: { servicio_tramite_id: 't', aviso_id: 'aviso' } }));
     expect(result.id).toBe('vinculo');
+    expect(result.aviso.eventos_agenda.hora).toBe('10:30:00');
   });
-  it('detiene alerta cuando falla la creación del aviso', async () => {
+  it('acepta hora HH:mm:ss y la envia a Prisma normalizada', async () => {
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
+    db.eventos_agenda.create.mockResolvedValue({ id: 'evento', fecha: new Date('2026-12-01T00:00:00.000Z'), hora: new Date('1970-01-01T10:30:45.000Z'), motivo: 'Seguimiento', estatus: 'pendiente' });
+    const result = await service.alerta('t', { motivo: 'Seguimiento', fecha: '2026-12-01', hora: '10:30:45' }, asesor);
+    expect(db.eventos_agenda.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ hora: new Date('1970-01-01T10:30:45.000Z') }) }));
+    expect(result.aviso.eventos_agenda.hora).toBe('10:30:45');
+  });
+  it('detiene alerta cuando falla la creacion del aviso', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
     db.avisos.create.mockRejectedValue(new Error('fallo'));
-    await expect(service.alerta('t', { motivo: 'Seguimiento', fecha: '2026-12-01' }, asesor)).rejects.toThrow('fallo');
+    await expect(service.alerta('t', { motivo: 'Seguimiento', fecha: '2026-12-01', hora: '10:30' }, asesor)).rejects.toThrow('fallo');
     expect(db.servicios_complementarios_avisos.create).not.toHaveBeenCalled();
   });
   it('no crea alertas para solicitudes ajenas', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue(null);
-    await expect(service.alerta('t', { motivo: 'Seguimiento', fecha: '2026-12-01' }, asesor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.alerta('t', { motivo: 'Seguimiento', fecha: '2026-12-01', hora: '10:30' }, asesor)).rejects.toBeInstanceOf(NotFoundException);
     expect(db.eventos_agenda.create).not.toHaveBeenCalled();
   });
-  it('propaga fallo del vínculo de alerta a la transacción', async () => {
+  it('propaga fallo del vinculo de alerta a la transaccion', async () => {
     db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
-    db.servicios_complementarios_avisos.create.mockRejectedValue(new Error('vínculo fallido'));
-    await expect(service.alerta('t', { motivo: 'Seguimiento', fecha: '2026-12-01' }, asesor)).rejects.toThrow('vínculo fallido');
+    db.servicios_complementarios_avisos.create.mockRejectedValue(new Error('vinculo fallido'));
+    await expect(service.alerta('t', { motivo: 'Seguimiento', fecha: '2026-12-01', hora: '10:30' }, asesor)).rejects.toThrow('vinculo fallido');
     expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+  it('consulta agenda con hora normalizada y conserva null historico sin inventar valores', async () => {
+    db.servicios_complementarios_tramite.findFirst.mockResolvedValue({ id: 't', cliente_id: 'cliente' });
+    db.servicios_complementarios_avisos.findMany.mockResolvedValue([
+      { id: 'v1', aviso: { id: 'a1', fecha_alerta: new Date('2026-12-01T05:00:00.000Z'), atendido: false, eventos_agenda: { id: 'e1', fecha: new Date('2026-12-01T00:00:00.000Z'), hora: new Date('1970-01-01T10:30:00.000Z'), motivo: 'Nueva', estatus: 'pendiente' } } },
+      { id: 'v2', aviso: { id: 'a2', fecha_alerta: new Date('2026-11-01T05:00:00.000Z'), atendido: true, eventos_agenda: { id: 'e2', fecha: new Date('2026-11-01T00:00:00.000Z'), hora: null, motivo: 'Historica', estatus: 'pendiente' } } },
+    ]);
+    const result = await service.agenda('t', asesor);
+    expect(result[0].aviso.eventos_agenda.hora).toBe('10:30:00');
+    expect(result[1].aviso.eventos_agenda.hora).toBeNull();
   });
 });

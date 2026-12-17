@@ -17,3 +17,38 @@ export function exigirBaseDePruebas(env: NodeJS.ProcessEnv = process.env): void 
     );
   }
 }
+
+// Contadores de folios: la prueba toma una instantánea antes de escribir y, al terminar, deshace SOLO la diferencia
+// (borra las filas que la prueba creó y devuelve `ultimo` a su valor previo en las que modificó). Nunca borra por servicio ni por año.
+export interface ContadorFolio {
+  servicio_id: number;
+  anio: number;
+  ultimo: bigint;
+}
+
+interface PrismaContadores {
+  folios_contrato_contadores: {
+    findMany(): Promise<ContadorFolio[]>;
+    delete(args: { where: { servicio_id_anio: { servicio_id: number; anio: number } } }): Promise<unknown>;
+    update(args: {
+      where: { servicio_id_anio: { servicio_id: number; anio: number } };
+      data: { ultimo: bigint };
+    }): Promise<unknown>;
+  };
+}
+
+export async function instantaneaContadores(prisma: PrismaContadores): Promise<ContadorFolio[]> {
+  return (await prisma.folios_contrato_contadores.findMany()).map((c) => ({ ...c }));
+}
+
+export async function restaurarContadores(prisma: PrismaContadores, antes: ContadorFolio[]): Promise<void> {
+  const previos = new Map(antes.map((c) => [`${c.servicio_id}:${c.anio}`, c]));
+  for (const actual of await prisma.folios_contrato_contadores.findMany()) {
+    const clave = { servicio_id_anio: { servicio_id: actual.servicio_id, anio: actual.anio } };
+    const previo = previos.get(`${actual.servicio_id}:${actual.anio}`);
+    if (!previo) await prisma.folios_contrato_contadores.delete({ where: clave });
+    else if (previo.ultimo !== actual.ultimo) {
+      await prisma.folios_contrato_contadores.update({ where: clave, data: { ultimo: previo.ultimo } });
+    }
+  }
+}

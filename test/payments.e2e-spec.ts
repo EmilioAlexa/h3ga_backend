@@ -8,6 +8,7 @@ import { Pool } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { exigirBaseDePruebas } from './guarda-base-pruebas';
 import { Prisma } from '../src/generated/prisma/client';
 import { cancunToday } from '../src/finanzas/pagos-programados/scheduled-payment-status';
 import { StorageService } from '../src/finanzas/evidencias/storage/storage.service';
@@ -92,6 +93,15 @@ describe('Pagos con PostgreSQL aislado', () => {
     userIds.push(row.id);
     return row.id;
   }
+  // La semilla de Finanzas ya instala los cuatro servicios; solo se crea (y luego se borra) el que falte.
+  async function servicioPorCodigo(codigo: 'APD' | 'M10' | 'M40' | 'M40R') {
+    const existente = await prisma.servicios.findUnique({ where: { codigo_folio: codigo } });
+    if (existente) return existente;
+    const creado = await prisma.servicios.create({ data: { nombre: `${prefix} ${codigo}`, codigo_folio: codigo, activo: true } });
+    serviceIds.push(creado.id);
+    return creado;
+  }
+
   async function client(advisor: string, suffix: string) {
     const row = await prisma.clientes.create({ data: {
       nombre: 'Prueba', apellido_paterno: `${prefix}-${suffix}`, asesor_id: advisor,
@@ -111,6 +121,7 @@ describe('Pagos con PostgreSQL aislado', () => {
   }
 
   beforeAll(async () => {
+    exigirBaseDePruebas(); // las pruebas que escriben catálogos y contratos solo corren en bases "test" o "e2e"
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
       .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 60_000, isBlocked: false, timeToBlockExpire: 0 }) })
@@ -125,12 +136,6 @@ describe('Pagos con PostgreSQL aislado', () => {
     await assertTestDatabase();
     const states = await prisma.estados_pago.findMany({ where: { nombre: { in: paymentStates } }, select: { nombre: true } });
     if (states.length !== paymentStates.length) throw new Error('Faltan estados de pago autorizados');
-    if (await prisma.servicios.count({ where: { codigo_folio: { in: ['APD', 'M10', 'M40', 'M40R'] } } })) {
-      throw new Error('Un código de servicio de la suite ya pertenece a un catálogo preexistente');
-    }
-    if (await prisma.tipos_cobro.findUnique({ where: { nombre: 'Penalización' } })) {
-      throw new Error('El tipo Penalización ya existe; la suite no modifica catálogos preexistentes');
-    }
     const adminRole = await role('administrador');
     const financialRole = await role('administrador financiero');
     const advisorRole = await role('asesor');
@@ -138,11 +143,9 @@ describe('Pagos con PostgreSQL aislado', () => {
     financialId = await user(financialRole, 'financiero');
     advisorId = await user(advisorRole, 'asesor');
     otherAdvisorId = await user(advisorRole, 'otro');
-    const service = await prisma.servicios.create({ data: { nombre: `${prefix} APD`, codigo_folio: 'APD', activo: true } });
+    const service = await servicioPorCodigo('APD');
     serviceId = service.id;
-    serviceIds.push(service.id);
-    const otherService = await prisma.servicios.create({ data: { nombre: `${prefix} M10`, codigo_folio: 'M10', activo: true } });
-    serviceIds.push(otherService.id);
+    const otherService = await servicioPorCodigo('M10');
     const state = await prisma.estados_contratos.create({ data: { nombre: `${prefix} estado`, orden: 1 } });
     contractStateId = state.id;
     contractStateIds.push(state.id);
@@ -155,9 +158,11 @@ describe('Pagos con PostgreSQL aislado', () => {
     const cash = await prisma.formas_pago.create({ data: { nombre: `${prefix} Efectivo`, activo: true } });
     cashId = cash.id;
     formIds.push(cash.id);
-    const penalty = await prisma.tipos_cobro.create({ data: { nombre: 'Penalización', activo: true } });
+    // La semilla de Finanzas ya instala Penalización; si existe se reutiliza y no se borra al terminar.
+    const penaltyExisting = await prisma.tipos_cobro.findUnique({ where: { nombre: 'Penalización' } });
+    const penalty = penaltyExisting ?? await prisma.tipos_cobro.create({ data: { nombre: 'Penalización', activo: true } });
     penaltyTypeId = penalty.id;
-    typeIds.push(penalty.id);
+    if (!penaltyExisting) typeIds.push(penalty.id);
     const principal = await prisma.tipos_cobro.create({ data: { nombre: `${prefix} Principal`, activo: true } });
     principalTypeId = principal.id;
     typeIds.push(principal.id);
@@ -1022,8 +1027,7 @@ describe('Pagos con PostgreSQL aislado', () => {
     expect(rows.find(x => x.conceptos_dispersion.nombre === 'IMSS')?.monto_comision.toFixed(2)).toBe('8.50');
     expect(rows.find(x => x.conceptos_dispersion.nombre === 'Empresa')?.monto_comision.toFixed(2)).toBe('91.50');
     for (const code of ['M40', 'M40R'] as const) {
-      const service = await prisma.servicios.create({ data: { nombre: `${prefix} ${code}`, codigo_folio: code, activo: true } });
-      serviceIds.push(service.id);
+      const service = await servicioPorCodigo(code);
       const modalContract = await contract(advisorId, `imss-${code}`, service.id);
       await request(server()).put(`/api/finanzas/contratos/${modalContract}/comisiones`)
         .set('Authorization', `Bearer ${adminToken}`)

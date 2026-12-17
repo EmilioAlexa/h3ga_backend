@@ -7,6 +7,7 @@ import { DocumentStorageService } from '../almacenamiento-documentos/document-st
 import { validarArchivo, limpiarNombre, TIPOS_DOCUMENTO_UNICOS } from '../documentos-cliente/reglas-archivo';
 import { exigirTipoEnCatalogo, siguienteFolio } from '../documentos-cliente/folio-documento';
 import { validarDocumento } from '../gestion-documental/documento-expediente.validator';
+import { aHoraTexto, deHoraTexto, normalizarHora } from '../agenda/formato-evento';
 import { BajaSolicitudDto, CambiarServicioDto, CrearAlertaDto, CrearSolicitudDto, CrearSolicitudPersonalizadaDto, DocumentoSolicitudDto, EliminarDocumentoSolicitudDto, QuerySolicitudesDto, SeguimientoDto } from './dto/servicios-complementarios.dto';
 
 const estados = ['por iniciar', 'en proceso cliente', 'en proceso asesor', 'en proceso instituto', 'finalizado'];
@@ -142,12 +143,13 @@ export class ServiciosComplementariosService {
   async alerta(id: string, dto: CrearAlertaDto, u: CurrentUser) {
     const motivo = dto.motivo.trim();
     if (!motivo) throw new BadRequestException('El motivo es obligatorio');
+    const hora = deHoraTexto(normalizarHora(dto.hora));
     return this.bloqueado(id, u, async (tx, t) => {
       const fecha = new Date(`${dto.fecha}T00:00:00.000Z`);
-      const evento = await tx.eventos_agenda.create({ data: { asesor_id: u.id, cliente_id: t.cliente_id, fecha, motivo, estatus: 'pendiente' }, select: { id: true, fecha: true, hora: true, motivo: true, estatus: true } });
+      const evento = await tx.eventos_agenda.create({ data: { asesor_id: u.id, cliente_id: t.cliente_id, fecha, hora, motivo, estatus: 'pendiente' }, select: { id: true, fecha: true, hora: true, motivo: true, estatus: true } });
       const aviso = await tx.avisos.create({ data: { tipo: 'tramite', evento_id: evento.id, fecha_alerta: new Date(`${dto.fecha}T05:00:00.000Z`) }, select: { id: true, fecha_alerta: true, atendido: true, tipo: true } });
       const vinculo = await tx.servicios_complementarios_avisos.create({ data: { servicio_tramite_id: id, aviso_id: aviso.id }, select: { id: true } });
-      return { id: vinculo.id, aviso: { ...aviso, eventos_agenda: evento } };
+      return { id: vinculo.id, aviso: { ...aviso, eventos_agenda: { ...evento, hora: evento.hora ? aHoraTexto(evento.hora) : null } } };
     });
   }
   async documentos(id: string, u: CurrentUser) {
@@ -297,6 +299,16 @@ export class ServiciosComplementariosService {
   }
   async agenda(id: string, u: CurrentUser) {
     this.asesor(u); const t = await this.tramite(this.db, id, u);
-    return this.db.servicios_complementarios_avisos.findMany({ where: { servicio_tramite_id: id, aviso: { eventos_agenda: { cliente_id: t.cliente_id, asesor_id: u.id } } }, select: { id: true, aviso: { select: { id: true, fecha_alerta: true, atendido: true, eventos_agenda: { select: { id: true, fecha: true, hora: true, motivo: true, estatus: true } } } } } });
+    const rows = await this.db.servicios_complementarios_avisos.findMany({ where: { servicio_tramite_id: id, aviso: { eventos_agenda: { cliente_id: t.cliente_id, asesor_id: u.id } } }, select: { id: true, aviso: { select: { id: true, fecha_alerta: true, atendido: true, eventos_agenda: { select: { id: true, fecha: true, hora: true, motivo: true, estatus: true } } } } } });
+    return rows.map((row) => ({
+      ...row,
+      aviso: {
+        ...row.aviso,
+        eventos_agenda: row.aviso.eventos_agenda ? {
+          ...row.aviso.eventos_agenda,
+          hora: row.aviso.eventos_agenda.hora ? aHoraTexto(row.aviso.eventos_agenda.hora) : null,
+        } : row.aviso.eventos_agenda,
+      },
+    }));
   }
 }
