@@ -1,5 +1,7 @@
 // Esta suite se incorpora a jest-postgres-e2e.json solo después de que el usuario
 // aplique manualmente 20261118210000_clientes_eliminaciones_auditoria en PostgreSQL Test.
+import { existsSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -95,10 +97,13 @@ describe('Retiro físico de clientes con auditoría en PostgreSQL Test', () => {
     expect(fromPrisma).toEqual(fromPg);
     expect(fromPg).toMatchObject({ database: 'h3ga_finanzas_test', schema: 'public', port: 5433 });
     expect(['127.0.0.1', '::1']).toContain(fromPg.address);
+    // Se cuentan las migraciones del directorio prisma/migrations (cada subcarpeta con migration.sql), no un número fijo.
+    const migracionesEnDisco = readdirSync(resolve(__dirname, '..', 'prisma', 'migrations'), { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(resolve(__dirname, '..', 'prisma', 'migrations', e.name, 'migration.sql'))).length;
     const migrations = await prisma.$queryRaw<Array<{ applied: number; ready: boolean }>>`
       SELECT (SELECT COUNT(*)::int FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS applied,
              to_regclass('public.clientes_eliminaciones') IS NOT NULL AS ready`;
-    if (migrations[0].applied !== 27 || !migrations[0].ready) {
+    if (migrations[0].applied !== migracionesEnDisco || !migrations[0].ready) {
       throw new Error('La migración de auditoría I7 no está aplicada exclusivamente en PostgreSQL Test');
     }
     adminId = await user('administrador', 'admin');

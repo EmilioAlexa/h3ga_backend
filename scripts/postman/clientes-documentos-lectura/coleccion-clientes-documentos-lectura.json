@@ -1199,13 +1199,13 @@
           ]
         },
         {
-          "name": "[funcional] PATCH documento (Asesor 1): la revisión todavía no existe, 404",
+          "name": "[funcional] PATCH documento (Asesor 2, cliente ajeno): la revisión existe pero respeta el alcance, 404",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{tokenAsesor1}}"
+                "value": "Bearer {{tokenAsesor2}}"
               },
               {
                 "key": "Content-Type",
@@ -1242,7 +1242,7 @@
           ]
         },
         {
-          "name": "[funcional] POST /clientes/:id/documentos (Asesor 1): la subida de Isaac todavía no existe, 404",
+          "name": "[funcional] POST /clientes/:id/documentos (Asesor 1): la subida existe y sin archivo responde 400",
           "request": {
             "method": "POST",
             "header": [
@@ -1277,7 +1277,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('estado 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                  "pm.test('estado 400', () => pm.expect(pm.response.code).to.be.oneOf([400]));"
                 ]
               }
             }

@@ -127,8 +127,8 @@ const funcional = [
     "pm.test('es PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));",
   ]),
   peticion('[funcional] GET documento con un id que no es UUID (Asesor 1): 400', 'GET', '/clientes/{{clienteId}}/documentos/no-es-uuid', 'tokenAsesor1', [estado(400)]),
-  peticion('[funcional] PATCH documento (Asesor 1): la revisión todavía no existe, 404', 'PATCH', uno, 'tokenAsesor1', [estado(404)], '{"estatus":"si"}'),
-  peticion('[funcional] POST /clientes/:id/documentos (Asesor 1): la subida de Isaac todavía no existe, 404', 'POST', lista, 'tokenAsesor1', [estado(404)], '{}'),
+  peticion('[funcional] PATCH documento (Asesor 2, cliente ajeno): la revisión existe pero respeta el alcance, 404', 'PATCH', uno, 'tokenAsesor2', [estado(404)], '{"estatus":"si"}'),
+  peticion('[funcional] POST /clientes/:id/documentos (Asesor 1): la subida existe y sin archivo responde 400', 'POST', lista, 'tokenAsesor1', [estado(400)], '{}'),
   peticion('[funcional] GET /catalogos/tipos-documento (Asesor 1): los 17 tipos ordenados por id', 'GET', '/catalogos/tipos-documento', 'tokenAsesor1', [
     estado(200),
     "pm.test('17 tipos con id y nombre', () => { const t = pm.response.json(); pm.expect(t.length).to.be.at.least(17); t.forEach((x) => pm.expect(Object.keys(x).sort()).to.eql(['id', 'nombre'])); pm.expect(t.map((x) => x.id)).to.eql([...t.map((x) => x.id)].sort((a, b) => a - b)); });",
