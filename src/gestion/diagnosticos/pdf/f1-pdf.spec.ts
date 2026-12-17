@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
-import { textoDePdf, textosPorPaginaEnLote } from '../../../../test/texto-de-pdf';
+import { textoDePdf, textosPorPagina, textosPorPaginaEnLote } from '../../../../test/texto-de-pdf';
 import { cargarDatosF1, DatosF1, faltantesF1, plano } from './f1-datos';
 import { dibujarF1 } from './f1-dibujo';
 import { F1PdfService, nombreArchivoF1, SIN_DIAGNOSTICO } from './f1-pdf.service';

@@ -7,8 +7,8 @@ sub-colecciones.
 
 Las rutas de lectura de Isaac (`GET /clientes/:id/documentos…` y `GET /catalogos/tipos-documento`) existen aquí con la misma
 URL, así que sus peticiones se conservan con sus pruebas y sin cambiar la URL. Como la subida de Isaac todavía no existe, el
-documento de prueba se sube con la ruta de gestión documental de Emilio. **No incluye la revisión (`PATCH`) ni la subida de Isaac**:
-dos peticiones nuevas comprueban que todavía no existen.
+documento de prueba se sube con la ruta de gestión documental de Emilio. **La revisión (`PATCH`) y la subida (`POST`) ya existen (#91)**: dos peticiones
+nuevas comprueban que respetan el alcance (el asesor del cliente ajeno recibe 404 al revisar) y que la subida sin archivo responde 400.
 
 ## Qué contiene (39 peticiones)
 
