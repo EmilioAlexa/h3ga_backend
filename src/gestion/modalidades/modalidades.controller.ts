@@ -119,10 +119,19 @@ export class ModalidadesController {
     description:
       '{ fases: [{id,nombre,orden}], estatus: [{id,nombre,fase_id,terminal,alternativo}] }',
   })
+  @Get('catalogos')
+  @ApiOperation({
+    summary:
+      'RF-18/22 — Ocho estados seleccionables de Modalidades provenientes de estatus_tramite',
+  })
+  @ApiOkResponse({
+    schema: catalogosSchema,
+    description:
+      'Catálogo de estados seleccionables de Modalidades, sin incluir No aplica ni catálogo de fases.',
+  })
   catalogos(@CurrentUser() u: UsuarioModalidades) {
     return this.service.catalogos(u);
   }
-
   @Get('agenda')
   @ApiOperation({
     summary: 'RF-25 — Eventos, compromisos y citas IMSS del asesor',

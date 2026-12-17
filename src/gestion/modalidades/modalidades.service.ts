@@ -1108,11 +1108,15 @@ export class ModalidadesService {
     const filtro: Prisma.modalidades_aplicacionWhereInput = {
       ...(q.combinacion === 'mixto'
         ? {
-            OR: [
-              { aplica_m10: true, aplica_m40: false, aplica_m40r: true },
-              { aplica_m10: false, aplica_m40: true, aplica_m40r: true },
-            ],
-          }
+    AND: [
+      {
+        OR: [
+          { aplica_m10: true, aplica_m40: false, aplica_m40r: true },
+          { aplica_m10: false, aplica_m40: true, aplica_m40r: true },
+        ],
+      },
+    ],
+  }
         : q.combinacion
           ? {
               aplica_m40r: true,
