@@ -1321,29 +1321,95 @@ describe('Pagos con PostgreSQL aislado', () => {
     expect(await prisma.detalle_corte.count({ where: { corte_id: cut.body.id } })).toBe(0);
   });
 
-  // Documenta el comportamiento ACTUAL (no lo cambia); pendiente de confirmar con Emilio.
-  it('documenta qué pasa con pagos M10, M40 y M40R Validados con IMSS sin configurar: se excluyen sin bloquear el corte', async () => {
+  // Configura el IMSS de un contrato modal por la API real y confirma la distribución del pago ya Validado.
+  async function configurarImssYConfirmar(contrato: string, paymentId: string, token: string) {
+    const imss = await prisma.conceptos_dispersion.findUniqueOrThrow({ where: { nombre: 'IMSS' } });
+    await request(server()).put(`/api/finanzas/contratos/${contrato}/comisiones`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ pago_id: paymentId, configuracion: [{ concepto_id: imss.id, valor: '8.5' }] }).expect(200);
+    await confirmarDistribucionAdministrativa(paymentId, token);
+  }
+
+  // Regla vigente (Emilio, Finanzas): un pago Validado de M10/M40/M40R del periodo, sin reservar y con IMSS sin configurar,
+  // ya no se excluye en silencio: impide generar el corte (409) hasta que el Administrador lo configure.
+  it('bloquea el corte con pagos M10, M40 y M40R Validados con IMSS sin configurar y lo permite al configurarlos', async () => {
     const adminToken = await tokenFor(adminId);
     const ids: string[] = [];
+    const contratos: string[] = [];
     for (const code of ['M10', 'M40', 'M40R'] as const) {
       const service = await servicioPorCodigo(code);
       const target = await contract(advisorId, `imss-sin-configurar-${code}`, service.id);
+      contratos.push(target);
       ids.push(await pagoValidado(target, '2027-03-20T14:00:00.000Z', '50.00', `imss-${code}`));
     }
     for (const id of ids) expect(await prisma.comisiones.count({ where: { pago_id: id } })).toBe(0);
     const cut = await request(server()).post('/api/finanzas/cortes')
       .set('Authorization', `Bearer ${adminToken}`).send({ periodo_inicio: '2027-03-19' }).expect(201);
     cutIds.push(cut.body.id);
+    // f) La vista previa muestra el impedimento y la lista, con el mismo formato de otros impedimentos.
+    const preview = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/preparacion`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(preview.body.puede_generar).toBe(false);
+    expect(preview.body.bloqueo_generacion).toMatch(/^No se puede generar el corte todavía\. Existen 3 pago\(s\) Validados de M10, M40 o M40R pendientes de configurar IMSS o completar su dispersión\./);
+    expect(preview.body.incluidos.cantidad).toBe(0);
+    expect(preview.body.excluidos.cantidad).toBe(3);
+    expect(preview.body.excluidos.pagos.every((row: { motivo: string }) => /IMSS sin configurar/.test(row.motivo))).toBe(true);
+    // a) /generar responde 409 con mensaje claro y la lista de pagos (id y folio de contrato), sin reservar nada.
+    const blocked = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({}).expect(409);
+    expect(blocked.body.message).toMatch(/^No se puede generar el corte todavía\. Existen 3 pago\(s\) Validados de M10, M40 o M40R pendientes de configurar IMSS o completar su dispersión\./);
+    expect(blocked.body.pagos).toHaveLength(3);
+    expect(blocked.body.pagos.map((row: { pago_id: string }) => row.pago_id).sort()).toEqual([...ids].sort());
+    for (const row of blocked.body.pagos) {
+      expect(Object.keys(row).sort()).toEqual(['cantidad_comisiones_pendientes', 'fecha_pago', 'folio_contrato', 'monto_pendiente', 'motivo', 'pago_id']);
+      expect(row).toMatchObject({ cantidad_comisiones_pendientes: 0, monto_pendiente: '0.00' });
+      expect(String(row.folio_contrato)).toContain(prefix);
+    }
+    expect(await prisma.detalle_corte.count({ where: { corte_id: cut.body.id } })).toBe(0);
+    expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: { in: ids } } })).toBe(0);
+    expect((await prisma.cortes_financieros.findUniqueOrThrow({ where: { id: cut.body.id }, select: { estados_corte: { select: { nombre: true } } } })).estados_corte.nombre).toBe('En preparación');
+    // b) Tras configurar el IMSS y confirmar la distribución, /generar responde 200 e incluye los tres pagos.
+    for (const [index, id] of ids.entries()) await configurarImssYConfirmar(contratos[index], id, adminToken);
+    const ready = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/preparacion`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(ready.body.puede_generar).toBe(true);
+    expect(ready.body.bloqueo_generacion).toBeNull();
+    expect(ready.body.incluidos.cantidad).toBe(3);
+    const generated = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
+    expect(generated.body.resumen).toMatchObject({ cantidad_pagos: 3, total_ingresos: '150.00' });
+    expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: { in: ids }, corte_id: cut.body.id } })).toBe(3);
+  });
+
+  it('no bloquea el corte un pago M40 de otro periodo, uno de APD ni uno ya reservado en otro corte', async () => {
+    const adminToken = await tokenFor(adminId);
+    const m40 = await servicioPorCodigo('M40');
+    const m10 = await servicioPorCodigo('M10');
+    // c) M40 Validado sin IMSS, pero de OTRO periodo (el corte cubre 2027-04-02 a 2027-04-09).
+    const otroPeriodo = await pagoValidado(await contract(advisorId, 'imss-otro-periodo', m40.id), '2027-03-30T14:00:00.000Z', '60.00', 'imss-otro-periodo');
+    // d) Pago de APD en el periodo, con su distribución confirmada: es el único candidato real.
+    const apd = await pagoValidado(contractId, '2027-04-03T14:00:00.000Z', '70.00', 'apd-periodo');
+    await confirmarDistribucionAdministrativa(apd, adminToken);
+    // e) M10 Validado sin IMSS, en el periodo, pero reservado por otro corte. Los periodos de dos cortes no cancelados no pueden
+    // solaparse por la API, por eso la reserva se inserta directamente (estado heredado) en un corte de otra semana.
+    const reservado = await pagoValidado(await contract(advisorId, 'imss-reservado', m10.id), '2027-04-04T14:00:00.000Z', '80.00', 'imss-reservado');
+    const otro = await request(server()).post('/api/finanzas/cortes')
+      .set('Authorization', `Bearer ${adminToken}`).send({ periodo_inicio: '2027-04-23' }).expect(201);
+    cutIds.push(otro.body.id);
+    await prisma.cortes_pagos_reservados.create({ data: { pago_id: reservado, corte_id: otro.body.id } });
+    const cut = await request(server()).post('/api/finanzas/cortes')
+      .set('Authorization', `Bearer ${adminToken}`).send({ periodo_inicio: '2027-04-02' }).expect(201);
+    cutIds.push(cut.body.id);
     const preview = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/preparacion`)
       .set('Authorization', `Bearer ${adminToken}`).expect(200);
     expect(preview.body.puede_generar).toBe(true);
-    expect(preview.body.incluidos.cantidad).toBe(0);
-    expect(preview.body.excluidos.cantidad).toBe(3);
-    expect(preview.body.excluidos.pagos.every((row: { motivo: string }) => /distribución está pendiente de configurar/.test(row.motivo))).toBe(true);
+    expect(preview.body.incluidos.pagos.map((row: { id: string }) => row.id)).toEqual([apd]);
+    expect(preview.body.excluidos.pagos.map((row: { pago: { id: string } }) => row.pago.id)).toEqual([reservado]);
     const generated = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
       .set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
-    expect(generated.body.resumen).toMatchObject({ cantidad_pagos: 0 });
-    expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: { in: ids } } })).toBe(0); // quedan fuera del corte, sin reservar
+    expect(generated.body.resumen).toMatchObject({ cantidad_pagos: 1, total_ingresos: '70.00' });
+    expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: apd, corte_id: cut.body.id } })).toBe(1);
+    expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: { in: [otroPeriodo, reservado] }, corte_id: cut.body.id } })).toBe(0);
   });
 
   it('elimina usuarios solo para administrador y solo si están suspendidos; el resto recibe 403', async () => {
