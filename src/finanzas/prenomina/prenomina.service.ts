@@ -9,6 +9,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { CreatePrenominaDto } from './dto/create-prenomina.dto';
 import { QueryPrenominasDto } from './dto/query-prenominas.dto';
+import { UpdatePrenominaObservacionesDto } from './dto/update-prenomina-observaciones.dto';
 
 type AuthUser = { id: string; activo: boolean; roles: { nombre: string } };
 const ADMIN = ['administrador', 'administrador financiero'];
@@ -174,6 +175,97 @@ export class PrenominasService {
     return record;
   }
 
+  async markGenerated(id: string, user: AuthUser) {
+    return this.changeState(id, 'Generada', user);
+  }
+
+  async cancel(id: string, user: AuthUser) {
+    return this.changeState(id, 'Cancelada', user);
+  }
+
+  async reactivate(id: string, user: AuthUser) {
+    return this.changeState(id, 'En preparación', user);
+  }
+
+  async updateObservations(
+    id: string,
+    dto: UpdatePrenominaObservacionesDto,
+    user: AuthUser,
+  ) {
+    this.ensureAdmin(user);
+    if (!Object.prototype.hasOwnProperty.call(dto, 'observaciones_esperadas')) {
+      throw new BadRequestException('Actualiza la prenómina desde una consulta reciente.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM public.prenomina WHERE id = ${id}::uuid FOR UPDATE`);
+      const current = await tx.prenomina.findUnique({
+        where: { id },
+        select: { id: true, estado_id: true, observaciones: true, estados_prenomina: { select: { nombre: true } } },
+      });
+      if (!current) throw new NotFoundException('Prenómina no encontrada');
+      if (current.estados_prenomina.nombre !== 'En preparación') {
+        throw new ConflictException('Solo se pueden editar observaciones de una prenómina En preparación.');
+      }
+      if (current.observaciones !== dto.observaciones_esperadas) {
+        throw new ConflictException('Las observaciones cambiaron desde que abriste la prenómina. Recarga el detalle antes de guardar.');
+      }
+      const observations = dto.observaciones?.trim() || null;
+      const updated = await tx.prenomina.updateMany({
+        where: { id, estado_id: current.estado_id, observaciones: current.observaciones },
+        data: { observaciones: observations },
+      });
+      if (updated.count !== 1) throw new ConflictException('La prenómina cambió durante la edición. Recarga e inténtalo de nuevo.');
+    });
+    return this.findOne(id, user);
+  }
+
+  private async changeState(
+    id: string,
+    target: 'Generada' | 'Cancelada' | 'En preparación',
+    user: AuthUser,
+  ) {
+    this.ensureAdmin(user);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM public.prenomina WHERE id = ${id}::uuid FOR UPDATE`);
+      const current = await tx.prenomina.findUnique({
+        where: { id },
+        select: {
+          id: true, corte_id: true, estado_id: true, observaciones: true,
+          estados_prenomina: { select: { nombre: true } },
+          cortes_financieros: { select: { estados_corte: { select: { nombre: true } } } },
+        },
+      });
+      if (!current) throw new NotFoundException('Prenómina no encontrada');
+      const from = current.estados_prenomina.nombre;
+      const allowed = target === 'Generada' && from === 'En preparación' ||
+        target === 'Cancelada' && from === 'En preparación' ||
+        target === 'En preparación' && from === 'Cancelada';
+      if (!allowed) {
+        if (from === 'Generada' && target === 'Cancelada') {
+          throw new ConflictException('No se puede cancelar una prenómina Generada.');
+        }
+        throw new ConflictException(`No se permite cambiar la prenómina de ${from} a ${target}.`);
+      }
+      if (target === 'En preparación') {
+        if (current.cortes_financieros.estados_corte.nombre === 'Cancelado') {
+          throw new ConflictException('No se puede reactivar: el corte relacionado está Cancelado.');
+        }
+        const details = await tx.detalle_prenomina.findMany({
+          where: { prenomina_id: id },
+          select: { id: true, comisiones: { select: { id: true, detalle_prenomina_id: true } } },
+        });
+        if (!details.length || details.some((detail) => !detail.comisiones.length || detail.comisiones.some((line) => line.detalle_prenomina_id !== detail.id))) {
+          throw new ConflictException('No se puede reactivar: las partidas o sus relaciones de origen ya no son compatibles.');
+        }
+      }
+      const next = await tx.estados_prenomina.findUnique({ where: { nombre: target }, select: { id: true } });
+      if (!next) throw new ConflictException(`No está configurado el estado de prenómina ${target}.`);
+      const updated = await tx.prenomina.updateMany({ where: { id, estado_id: current.estado_id }, data: { estado_id: next.id } });
+      if (updated.count !== 1) throw new ConflictException('La prenómina cambió durante la operación. Recarga e inténtalo de nuevo.');
+    });
+    return this.findOne(id, user);
+  }
+
   async preview(corteId: string, user: AuthUser) {
     this.ensureAdmin(user);
     const cut = await this.prisma.cortes_financieros.findUnique({
@@ -243,7 +335,7 @@ export class PrenominasService {
         await tx.$queryRaw(Prisma.sql`SELECT id FROM public.cortes_financieros WHERE id = ${corteId}::uuid FOR UPDATE`);
         const [cut, state, existing] = await Promise.all([
           tx.cortes_financieros.findUnique({ where: { id: corteId }, include: { estados_corte: true } }),
-          tx.estados_prenomina.findUnique({ where: { id: dto.estado_id } }),
+          tx.estados_prenomina.findUnique({ where: { nombre: 'En preparación' } }),
           tx.prenomina.findUnique({ where: { corte_id: corteId }, select: { id: true } }),
         ]);
         if (!cut) throw new NotFoundException('Corte financiero no encontrado');
