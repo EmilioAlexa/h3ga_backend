@@ -36,7 +36,20 @@ const commissionPaymentSelect = {
         } },
 } satisfies Prisma.pagosSelect;
 
+const CUT_LINK = {
+  cortes_pagos_reservados: { select: { cortes_financieros: { select: { estados_corte: { select: { nombre: true } } } } } },
+  detalle_corte: { take: 1, select: { cortes_financieros: { select: { estados_corte: { select: { nombre: true } } } } } },
+} satisfies Prisma.pagosSelect;
+
+const DISTRIBUTION_LINES = {
+  estados_comisiones: { select: { nombre: true } },
+  dispersiones_comision: { select: { id: true } },
+  historial_estados_comisiones: { orderBy: [{ fecha_cambio: 'asc' }, { id: 'asc' }] },
+} satisfies Prisma.comisionesInclude;
+type DistributionLine = Prisma.comisionesGetPayload<{ include: typeof DISTRIBUTION_LINES }>;
+
 const PAYMENT_DISTRIBUTION = {
+  ...CUT_LINK,
   estados_pago: { select: { nombre: true } },
   contratos: { select: { id: true, asesor_id: true, cliente_id: true, servicios: { select: { codigo_folio: true } } } },
 } satisfies Prisma.pagosInclude;
@@ -204,38 +217,57 @@ export class ComisionesService {
     }
   }
 
+  private cutBlock(payment: Prisma.pagosGetPayload<{ select: typeof CUT_LINK }>) {
+    const reservation = payment.cortes_pagos_reservados?.cortes_financieros;
+    if (reservation) return 'Pago reservado en un corte: ' + reservation.estados_corte.nombre + '.';
+    const detail = payment.detalle_corte?.[0]?.cortes_financieros;
+    return detail ? 'El pago tiene detalle en un corte: ' + detail.estados_corte.nombre + '.' : null;
+  }
+
+  private reconfigurationBlock(payment: DistributionPayment, previous: DistributionLine[]) {
+    if (payment.estados_pago?.nombre !== 'Validado') return 'El pago seleccionado todavía no está Validado.';
+    if (!previous.length && !IMSS_MODALITIES.includes(payment.contratos.servicios.codigo_folio ?? '')) {
+      return 'El pago seleccionado no tiene comisiones generadas.';
+    }
+    if (previous.some(line => line.dispersiones_comision)) return 'El pago ya tiene una transferencia documentada.';
+    if (previous.some(line => line.estados_comisiones.nombre !== ESTADO_PENDIENTE ||
+      line.historial_estados_comisiones.some(event => event.estado_nuevo_id !== line.estado_id ||
+        (event.estado_anterior_id !== null && event.estado_anterior_id !== line.estado_id)))) {
+      return 'El pago tiene comisiones confirmadas o con un historial incompatible con la reconfiguración.';
+    }
+    if (previous.some(line => line.detalle_prenomina_id)) return 'El pago tiene comisiones vinculadas a prenómina.';
+    return this.cutBlock(payment) ??
+      (previous.some(line => !line.monto_base.equals(payment.monto))
+        ? 'La base histórica de las comisiones no coincide con el importe del pago.' : null);
+  }
+
+  async reconfigurationCandidates(contractId: string, user: UsuarioAutenticado) {
+    this.ensureAdmin(user);
+    const payments = await this.prisma.pagos.findMany({
+      where: { contrato_id: contractId, estados_pago: { nombre: 'Validado' } },
+      include: { ...PAYMENT_DISTRIBUTION, comisiones: { include: DISTRIBUTION_LINES } },
+      orderBy: [{ fecha_pago: 'desc' }, { id: 'desc' }],
+    });
+    return payments.map(payment => ({
+      pago_id: payment.id,
+      fecha: payment.fecha_pago ?? payment.fecha_registro,
+      referencia: payment.folio_recibo ?? payment.referencia_pago,
+      monto: payment.monto.toFixed(2),
+      motivo: this.reconfigurationBlock(payment, payment.comisiones),
+    }));
+  }
+
   private async applyPendingDistribution(tx: Prisma.TransactionClient, payment: DistributionPayment, actorId: string) {
     const futureOnly = (motivo: string) => ({
       outcome: { pago_id: payment.id, estado: 'solo_futuros', motivo } satisfies PaymentApplication,
       before: [], after: [],
     });
-    if (payment.estados_pago?.nombre !== 'Validado') return futureOnly('El pago seleccionado todavía no está Validado.');
     await tx.$queryRaw(Prisma.sql`SELECT id FROM comisiones WHERE pago_id = ${payment.id}::uuid ORDER BY id FOR UPDATE`);
     const previous = await tx.comisiones.findMany({
-      where: { pago_id: payment.id }, orderBy: { id: 'asc' },
-      include: {
-        estados_comisiones: { select: { nombre: true } },
-        dispersiones_comision: { select: { id: true } },
-        historial_estados_comisiones: { orderBy: [{ fecha_cambio: 'asc' }, { id: 'asc' }] },
-      },
+      where: { pago_id: payment.id }, orderBy: { id: 'asc' }, include: DISTRIBUTION_LINES,
     });
-    if (!previous.length && !IMSS_MODALITIES.includes(payment.contratos.servicios.codigo_folio ?? '')) {
-      return futureOnly('El pago seleccionado no tiene comisiones generadas.');
-    }
-    if (previous.some(line => line.dispersiones_comision)) return futureOnly('El pago ya tiene una transferencia documentada.');
-    if (previous.some(line => line.estados_comisiones.nombre !== ESTADO_PENDIENTE ||
-      line.historial_estados_comisiones.some(event => event.estado_nuevo_id !== line.estado_id ||
-        (event.estado_anterior_id !== null && event.estado_anterior_id !== line.estado_id)))) {
-      return futureOnly('El pago tiene comisiones confirmadas o con un historial incompatible con la reconfiguración.');
-    }
-    if (await tx.cortes_pagos_reservados.count({ where: { pago_id: payment.id } }) ||
-        await tx.detalle_corte.count({ where: { pago_id: payment.id } })) {
-      return futureOnly('El pago está vinculado a un corte financiero.');
-    }
-    if (previous.some(line => line.detalle_prenomina_id)) return futureOnly('El pago tiene comisiones vinculadas a prenómina.');
-    if (previous.some(line => !line.monto_base.equals(payment.monto))) {
-      return futureOnly('La base histórica de las comisiones no coincide con el importe del pago.');
-    }
+    const blocked = this.reconfigurationBlock(payment, previous);
+    if (blocked) return futureOnly(blocked);
 
     const planned = await this.planDistribution(tx, payment);
     const plannedIds = new Set(planned.map(line => line.concepto_id));
@@ -528,7 +560,7 @@ export class ComisionesService {
             estados_comisiones: { select: { nombre: true } },
             conceptos_dispersion: { select: { nombre: true } },
             receptores_dispersion: { select: { activo: true, usuario_id: true, usuarios_receptor: { select: { activo: true } } } },
-            pagos: { select: { id: true, monto: true, estados_pago: { select: { nombre: true } },
+            pagos: { select: { ...CUT_LINK, id: true, monto: true, estados_pago: { select: { nombre: true } },
               contratos: { select: { id: true, asesor_id: true, servicios: { select: { codigo_folio: true } } } } } },
           },
         });
@@ -615,6 +647,24 @@ export class ComisionesService {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "pagos" WHERE "id" = ${paymentId}::uuid FOR UPDATE`);
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "comisiones" WHERE "pago_id" = ${paymentId}::uuid ORDER BY "id" FOR UPDATE`);
         const { rows, preview, version, needsConfiguration } = await this.distributionPreview(tx, paymentId, user.id);
+        const fingerprint = createHash('sha256').update(JSON.stringify([
+          [...selected].sort(), general, expectedVersion ?? null,
+        ])).digest('hex');
+        const matching = requestId ? rows.filter(row => {
+          const event = row.historial_estados_comisiones?.[0];
+          if (event?.cambiado_por !== user.id) return false;
+          try {
+            const parsed = JSON.parse(event.comentario ?? '');
+            return parsed.operacion === 'confirmacion_administrativa' && parsed.solicitud_id === requestId;
+          } catch { return false; }
+        }) : [];
+        if (matching.length) {
+          if (matching.length !== selected.length || matching.some(row =>
+            !selected.includes(row.id) || JSON.parse(row.historial_estados_comisiones[0].comentario!).huella !== fingerprint)) {
+            throw new ConflictException('La solicitud de confirmación ya corresponde a otra operación.');
+          }
+          return { pago_id: paymentId, confirmadas: selected, operacion: 'confirmacion_administrativa' };
+        }
         if (needsConfiguration) {
           throw new ConflictException('Configura el porcentaje IMSS del pago antes de confirmar la dispersión.');
         }
@@ -638,7 +688,7 @@ export class ComisionesService {
           await tx.historial_estados_comisiones.create({ data: { comision_id: row.id,
             estado_anterior_id: row.estado_id, estado_nuevo_id: next.id, cambiado_por: user.id,
             comentario: JSON.stringify({ operacion: 'confirmacion_administrativa', pago_id: paymentId,
-              solicitud_id: requestId, importe: target!.importe, porcentaje: target!.porcentaje, concepto: target!.concepto,
+              solicitud_id: requestId, huella: fingerprint, importe: target!.importe, porcentaje: target!.porcentaje, concepto: target!.concepto,
               receptor: target!.receptor, alcance: general ? 'general' : 'individual' }) } });
         }
         return { pago_id: paymentId, confirmadas: selected, operacion: 'confirmacion_administrativa' };
@@ -675,7 +725,7 @@ export class ComisionesService {
   private async distributionPreview(tx: Prisma.TransactionClient, paymentId: string, actorId: string) {
     const payment = await tx.pagos.findUnique({
       where: { id: paymentId },
-      select: { id: true, monto: true, estados_pago: { select: { nombre: true } },
+      select: { ...CUT_LINK, id: true, monto: true, estados_pago: { select: { nombre: true } },
         contratos: { select: { id: true, asesor_id: true, servicios: { select: { codigo_folio: true } } } } },
     });
     if (!payment) throw new NotFoundException('Pago no encontrado');
@@ -687,11 +737,11 @@ export class ComisionesService {
           confirmado_en: true, confirmado_por: true, comprobante_path: true } },
         receptores_dispersion: { select: { activo: true, usuario_id: true, usuarios_receptor: { select: { activo: true } } } },
         historial_estados_comisiones: { orderBy: [{ fecha_cambio: 'desc' }, { id: 'desc' }], take: 1,
-          select: { comentario: true, cambiado_por: true } },
+          select: { comentario: true, cambiado_por: true, fecha_cambio: true } },
       },
     });
     const needsConfiguration = await this.requiresImssDistribution(tx, payment, rows);
-    const reserved = await tx.cortes_pagos_reservados.count({ where: { pago_id: paymentId } });
+    const cutBlock = this.cutBlock(payment);
     const preview = rows.map(row => {
       const state = row.estados_comisiones.nombre;
       const concept = row.conceptos_dispersion.nombre;
@@ -716,9 +766,14 @@ export class ComisionesService {
           state !== ESTADO_PENDIENTE ? 'Estado no elegible' :
           payment.estados_pago?.nombre !== 'Validado' ? 'Pago no validado' :
           needsConfiguration ? 'Configura la distribución IMSS del pago' :
-          reserved ? 'Pago reservado en un corte' : row.detalle_prenomina_id ? 'Incluida en prenómina' :
-          transfer ? 'Tiene transferencia confirmada' : null,
+          row.detalle_prenomina_id ? 'Incluida en prenómina' : cutBlock ??
+          (transfer ? 'Tiene transferencia confirmada' :
+            concept === 'Asesor' ? this.transferBlock(state, concept, payment.estados_pago?.nombre,
+              row.receptores_dispersion, payment.contratos?.asesor_id) :
+            row.receptores_dispersion?.activo === false ? 'Receptor inactivo' : null),
         confirmacion_administrativa: administrativelyConfirmed,
+        confirmada_por: administrativelyConfirmed ? audit?.cambiado_por : undefined,
+        confirmada_en: administrativelyConfirmed ? audit?.fecha_cambio : undefined,
         confirmacion_solicitud_id: requestId,
         bloqueo_transferencia: transfer ? 'La comisión ya tiene una transferencia registrada' :
           needsConfiguration ? 'Configura la distribución IMSS del pago' :

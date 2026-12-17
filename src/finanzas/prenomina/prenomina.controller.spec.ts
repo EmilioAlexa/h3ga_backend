@@ -30,6 +30,10 @@ describe('PrenominasController integration (HTTP, JWT, roles and DTO)', () => {
     preview: jest.fn().mockResolvedValue({ comisiones_elegibles: 0 }),
     generate: jest.fn().mockResolvedValue({ id: 'generated-prenomina' }),
     findOne: jest.fn().mockResolvedValue({ id: 'existing-prenomina' }),
+    markGenerated: jest.fn().mockResolvedValue({ id: 'existing-prenomina' }),
+    cancel: jest.fn().mockResolvedValue({ id: 'existing-prenomina' }),
+    reactivate: jest.fn().mockResolvedValue({ id: 'existing-prenomina' }),
+    updateObservations: jest.fn().mockResolvedValue({ id: 'existing-prenomina' }),
   };
 
   beforeAll(async () => {
@@ -72,7 +76,7 @@ describe('PrenominasController integration (HTTP, JWT, roles and DTO)', () => {
       .expect(403);
   });
 
-  it('routes authorized preview and generation requests and validates the selected existing state ID shape', async () => {
+  it('routes authorized preview and generation requests with the fixed initial state', async () => {
     const auth = `Bearer ${await jwt.signAsync({ sub: ids.admin })}`;
     await request(app.getHttpServer())
       .get(`/api/finanzas/cortes/${ids.cut}/prenomina/preparacion`)
@@ -81,17 +85,42 @@ describe('PrenominasController integration (HTTP, JWT, roles and DTO)', () => {
     await request(app.getHttpServer())
       .post(`/api/finanzas/cortes/${ids.cut}/prenomina/generar`)
       .set('Authorization', auth)
-      .send({})
-      .expect(400);
-    await request(app.getHttpServer())
-      .post(`/api/finanzas/cortes/${ids.cut}/prenomina/generar`)
-      .set('Authorization', auth)
-      .send({ estado_id: 8, observaciones: 'Preparación de referencia' })
+      .send({ observaciones: 'Preparación de referencia' })
       .expect(201);
     expect(service.preview).toHaveBeenCalledWith(ids.cut, expect.objectContaining({ id: ids.admin }));
     expect(service.generate).toHaveBeenCalledWith(
       ids.cut,
-      { estado_id: 8, observaciones: 'Preparación de referencia' },
+      { observaciones: 'Preparación de referencia' },
+      expect.objectContaining({ id: ids.admin }),
+    );
+  });
+
+  it('routes authorized state transitions without sending or persisting a cancellation reason', async () => {
+    const auth = `Bearer ${await jwt.signAsync({ sub: ids.admin })}`;
+    await request(app.getHttpServer())
+      .patch(`/api/finanzas/prenominas/${ids.cut}/generada`)
+      .set('Authorization', auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/finanzas/prenominas/${ids.cut}/cancelar`)
+      .set('Authorization', auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/finanzas/prenominas/${ids.cut}/reactivar`)
+      .set('Authorization', auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/finanzas/prenominas/${ids.cut}/observaciones`)
+      .set('Authorization', auth)
+      .send({ observaciones: 'Revisada', observaciones_esperadas: null })
+      .expect(200);
+
+    expect(service.markGenerated).toHaveBeenCalledWith(ids.cut, expect.objectContaining({ id: ids.admin }));
+    expect(service.cancel).toHaveBeenCalledWith(ids.cut, expect.objectContaining({ id: ids.admin }));
+    expect(service.reactivate).toHaveBeenCalledWith(ids.cut, expect.objectContaining({ id: ids.admin }));
+    expect(service.updateObservations).toHaveBeenCalledWith(
+      ids.cut,
+      { observaciones: 'Revisada', observaciones_esperadas: null },
       expect.objectContaining({ id: ids.admin }),
     );
   });

@@ -13,11 +13,23 @@ type Notification = {
   fecha: string;
 };
 
-const paymentNoticeByRole = {
+const paymentNoticesByRole = {
+  administrador: [
+    { state: 'Pendiente de autorización', type: 'autorizacion_final' },
+    { state: 'Pendiente de revisión financiera', type: 'revision_financiera' },
+  ],
+  'administrador financiero': [
+    { state: 'Pendiente de revisión financiera', type: 'revision_financiera' },
+  ],
+  asesor: [{ state: 'Rechazado', type: 'pago_rechazado' }],
+} as const;
+
+/*
   administrador: { state: 'Pendiente de autorización', type: 'autorizacion_final' },
   'administrador financiero': { state: 'Pendiente de revisión financiera', type: 'revision_financiera' },
   asesor: { state: 'Rechazado', type: 'pago_rechazado' },
 } as const;
+*/
 
 @Injectable()
 export class NotificacionesService {
@@ -28,7 +40,12 @@ export class NotificacionesService {
     if (role !== 'administrador' && role !== 'administrador financiero' && role !== 'asesor') {
       throw new ForbiddenException();
     }
-    const payment = paymentNoticeByRole[role];
+    const paymentNotices = paymentNoticesByRole[role];
+    const stateNames = Prisma.join(paymentNotices.map(({ state }) => Prisma.sql`${state}`));
+    const paymentTypeCase = Prisma.join(
+      paymentNotices.map(({ state, type }) => Prisma.sql`WHEN ${state} THEN ${type}`),
+      ' ',
+    );
     const portfolio = role === 'asesor'
       ? Prisma.sql`c.asesor_id = ${user.id}::uuid AND cl.asesor_id = ${user.id}::uuid`
       : Prisma.sql`TRUE`;
@@ -58,23 +75,25 @@ export class NotificacionesService {
       ), pending AS (
         SELECT p.id, p.fecha_registro, c.folio,
                concat_ws(' ', cl.nombre, cl.apellido_paterno, cl.apellido_materno) AS cliente,
+               CASE ep.nombre ${paymentTypeCase} END AS tipo,
                h.id AS evento_id, h.fecha_cambio
         FROM pagos p
-        JOIN estados_pago ep ON ep.id = p.estado_pago_id AND ep.nombre = ${payment.state}
+        JOIN estados_pago ep ON ep.id = p.estado_pago_id AND ep.nombre IN (${stateNames})
         JOIN contratos c ON c.id = p.contrato_id
         JOIN clientes cl ON cl.id = c.cliente_id
         LEFT JOIN (
-          SELECT DISTINCT ON (pago_id) pago_id, id, fecha_cambio
+          SELECT DISTINCT ON (pago_id, estado_nuevo_id)
+                 pago_id, estado_nuevo_id, id, fecha_cambio
           FROM historial_estados_pago
-          WHERE estado_nuevo_id = (SELECT id FROM estados_pago WHERE nombre = ${payment.state})
-          ORDER BY pago_id, fecha_cambio DESC, id DESC
-        ) h ON h.pago_id = p.id
+          WHERE estado_nuevo_id IN (SELECT id FROM estados_pago WHERE nombre IN (${stateNames}))
+          ORDER BY pago_id, estado_nuevo_id, fecha_cambio DESC, id DESC
+        ) h ON h.pago_id = p.id AND h.estado_nuevo_id = ep.id
         WHERE ${portfolio} ${canCorrect}
       )
       SELECT clave, tipo, registro_id, cliente, folio, fecha
       FROM (
-        SELECT concat(${payment.type}::text, ':', id, ':', COALESCE(evento_id, id)) AS clave,
-               ${payment.type}::text AS tipo, id AS registro_id, cliente, folio,
+        SELECT concat(tipo::text, ':', id, ':', COALESCE(evento_id, id)) AS clave,
+               tipo::text AS tipo, id AS registro_id, cliente, folio,
                to_char(COALESCE(fecha_cambio, fecha_registro) AT TIME ZONE 'UTC',
                        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS fecha, 0 AS prioridad
         FROM pending

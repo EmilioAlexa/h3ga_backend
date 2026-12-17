@@ -95,7 +95,7 @@ export class CortesFinancierosController {
   })
   @ApiConflictResponse({
     description:
-      'El periodo ya tiene un corte no cancelado o falta un estado configurado.',
+      'Ya existe un corte para el período seleccionado o hubo un conflicto concurrente de datos.',
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({
@@ -142,7 +142,8 @@ export class CortesFinancierosController {
       'Detalles monetarios y reservas creados transaccionalmente; estado Abierto.',
   })
   @ApiConflictResponse({
-    description: 'El corte cambió o algún pago está reservado en otro corte.',
+    description:
+      'El corte cambió, hay pagos reservados en otro corte o existen distribuciones de comisiones sin confirmar.',
   })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({

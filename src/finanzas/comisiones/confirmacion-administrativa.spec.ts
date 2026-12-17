@@ -11,8 +11,8 @@ describe('Administrative confirmation without bank evidence', () => {
       monto_comision: { toFixed: () => '25.00' }, valor_aplicado: { toString: () => '25' },
       conceptos_dispersion: { nombre: id === 1 ? 'Asesor' : 'Empresa' },
       estados_comisiones: { nombre: 'Pendiente de dispersión' },
-      receptor_nombre_snapshot: null, dispersiones_comision: null, detalle_prenomina_id: null }));
-    tx = { $queryRaw: jest.fn(), pagos: { findUnique: jest.fn(async () => ({ estados_pago: { nombre: 'Validado' } })) },
+      receptor_nombre_snapshot: null, receptores_dispersion: { activo: true, usuario_id: "advisor", usuarios_receptor: { activo: true } }, dispersiones_comision: null, detalle_prenomina_id: null }));
+    tx = { $queryRaw: jest.fn(), pagos: { findUnique: jest.fn(async () => ({ estados_pago: { nombre: 'Validado' }, contratos: { asesor_id: 'advisor' } })) },
       comisiones: { findMany: jest.fn(async () => rows), updateMany: jest.fn(async () => ({ count: 1 })) },
       cortes_pagos_reservados: { count: jest.fn(async () => 0) },
       estados_comisiones: { findUnique: jest.fn(async () => ({ id: 2 })) },
@@ -34,7 +34,10 @@ describe('Administrative confirmation without bank evidence', () => {
       .toMatchObject({ operacion: 'confirmacion_administrativa', importe: '25.00' });
   });
   it('rejects all before any update when reserved', async () => {
-    tx.cortes_pagos_reservados.count.mockResolvedValue(1);
+    tx.pagos.findUnique.mockResolvedValue({
+      estados_pago: { nombre: 'Validado' },
+      cortes_pagos_reservados: { cortes_financieros: { estados_corte: { nombre: 'Cerrado' } } },
+    });
     await expect(service.administrativeDistribution('pay', admin, ['commission-1', 'commission-2'], true)).rejects.toBeInstanceOf(ConflictException);
     expect(tx.comisiones.updateMany).not.toHaveBeenCalled();
   });
@@ -74,6 +77,17 @@ describe('Administrative confirmation without bank evidence', () => {
       expect(tx.comisiones.updateMany).not.toHaveBeenCalled();
     },
   );
+  it('resolves a repeated request without writing another audit event', async () => {
+    await service.administrativeDistribution('pay', admin, ['commission-1'], false, 'request');
+    const [line] = await tx.comisiones.findMany();
+    line.estados_comisiones.nombre = 'Dispersada';
+    line.historial_estados_comisiones = [tx.historial_estados_comisiones.create.mock.calls[0][0].data];
+    await expect(service.administrativeDistribution('pay', admin, ['commission-1'], false, 'request'))
+      .resolves.toMatchObject({ confirmadas: ['commission-1'] });
+    await expect(service.administrativeDistribution('pay', admin, ['commission-2'], false, 'request'))
+      .rejects.toBeInstanceOf(ConflictException);
+    expect(tx.historial_estados_comisiones.create).toHaveBeenCalledTimes(1);
+  });
   it('rejects advisor without accessing the transaction', async () => {
     await expect(service.administrativeDistribution('pay', { ...admin, roles: { nombre: 'asesor' } }, ['commission-1'])).rejects.toBeInstanceOf(ForbiddenException);
   });

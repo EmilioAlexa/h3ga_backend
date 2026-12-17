@@ -27,22 +27,34 @@ describe('UsuariosService', () => {
   let prisma: {
     usuarios: {
       findMany: jest.Mock;
+      findFirst: jest.Mock;
       findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      delete: jest.Mock;
     };
     roles: { findUnique: jest.Mock };
+    $transaction: jest.Mock;
+    $queryRaw: jest.Mock;
   };
 
   beforeEach(() => {
     prisma = {
       usuarios: {
         findMany: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        delete: jest.fn(),
       },
       roles: { findUnique: jest.fn() },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ id: usuarioId, activo: false }]),
+      $transaction: jest.fn(async (callback: (tx: unknown) => unknown) =>
+        callback(prisma),
+      ),
     };
     service = new UsuariosService(prisma as unknown as PrismaService);
   });
@@ -92,6 +104,68 @@ describe('UsuariosService', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.usuarios.create).not.toHaveBeenCalled();
+  });
+
+  it('deletes a suspended account only when all relationships are empty', async () => {
+    prisma.usuarios.delete.mockResolvedValue({ id: usuarioId });
+
+    await expect(service.remove(usuarioId, 'otro-usuario')).resolves.toBeUndefined();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.usuarios.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: usuarioId,
+          OR: expect.arrayContaining([
+            { clientes: { some: {} } },
+            { contratos: { some: {} } },
+            { pagos: { some: {} } },
+            { historial_estados_pago: { some: {} } },
+          ]),
+        }),
+        select: { id: true },
+      }),
+    );
+    expect(prisma.usuarios.findFirst.mock.calls[0][0].where).not.toHaveProperty(
+      '_count',
+    );
+    expect(prisma.usuarios.delete).toHaveBeenCalledWith({
+      where: { id: usuarioId },
+    });
+  });
+
+  it('blocks deletion if any historical or financial relationship exists', async () => {
+    prisma.usuarios.findFirst.mockResolvedValue({ id: usuarioId });
+
+    await expect(service.remove(usuarioId, 'otro-usuario')).rejects.toThrow(
+      'No se puede eliminar este usuario porque tiene clientes, contratos, pagos u otros registros asociados. Puedes mantener su cuenta suspendida para conservar la información.',
+    );
+    expect(prisma.usuarios.delete).not.toHaveBeenCalled();
+  });
+
+  it('does not delete active or nonexistent accounts', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([{ id: usuarioId, activo: true }]);
+    await expect(
+      service.remove(usuarioId, 'otro-usuario'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(
+      service.remove(usuarioId, 'otro-usuario'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.usuarios.delete).not.toHaveBeenCalled();
+  });
+
+  it('maps a concurrent foreign-key conflict to the protected-dependency response', async () => {
+    prisma.usuarios.delete.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Foreign key constraint failed', {
+        code: 'P2003',
+        clientVersion: 'test',
+      }),
+    );
+    await expect(service.remove(usuarioId, 'otro-usuario')).rejects.toThrow(
+      'No se puede eliminar este usuario porque tiene clientes, contratos, pagos u otros registros asociados. Puedes mantener su cuenta suspendida para conservar la información.',
+    );
   });
 
   it('maps a duplicate email database error to HTTP 409', async () => {

@@ -79,6 +79,12 @@ export class ComisionesController {
   @Roles('administrador', 'administrador financiero')
   getConfig(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UsuarioAutenticado) { return this.service.getConfiguracion(id, user); }
 
+  @Get('contratos/:id/comisiones/pagos')
+  @Roles('administrador', 'administrador financiero')
+  reconfigurationCandidates(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: UsuarioAutenticado) {
+    return this.service.reconfigurationCandidates(id, user);
+  }
+
   @Put('contratos/:id/comisiones')
   @Roles('administrador', 'administrador financiero')
   @ApiOperation({ summary: 'Guardar porcentajes por contrato', description: 'Porcentajes Decimal de 0 a 100 en pasos de 0.5. Asesor exige receptor contractual; Director, Gerente y Bróker admiten nombre manual opcional. Referidor se toma del cliente titular por UUID y no acepta receptor arbitrario. Otro exige receptor manual con nombre no vacío. M10, M40 y M40R exigen IMSS positivo sin receptor; APD lo rechaza. Aplica a pagos futuros y, con pago_id, al pago seleccionado si todas sus comisiones siguen modificables.' })

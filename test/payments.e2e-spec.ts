@@ -120,6 +120,30 @@ describe('Pagos con PostgreSQL aislado', () => {
     return row.id;
   }
 
+  // Confirma como Dispersadas todas las comisiones pendientes de un pago por el flujo administrativo real
+  // (GET .../distribucion/confirmacion y POST .../distribucion/confirmar con confirmación general).
+  async function confirmarDistribucionAdministrativa(paymentId: string, token: string) {
+    const vista = await request(server()).get(`/api/finanzas/pagos/${paymentId}/distribucion/confirmacion`)
+      .set('Authorization', `Bearer ${token}`).expect(200);
+    const ids = vista.body.conceptos.filter((row: { estado: string }) => row.estado !== 'Dispersada').map((row: { id: string }) => row.id);
+    await request(server()).post(`/api/finanzas/pagos/${paymentId}/distribucion/confirmar`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ comision_ids: ids, general: true, solicitud_id: randomUUID(), version_distribucion: vista.body.version_distribucion }).expect(201);
+  }
+  async function pagoValidado(contrato: string, fecha: string, monto: string, nombre: string) {
+    const advisorToken = await tokenFor(advisorId);
+    const adminToken = await tokenFor(adminId);
+    const payment = await request(server()).post('/api/finanzas/pagos')
+      .set('Authorization', `Bearer ${advisorToken}`)
+      .send({ ...paymentBody(contrato), fecha_pago: fecha, monto }).expect(201);
+    await request(server()).post(`/api/finanzas/pagos/${payment.body.id}/evidencias`)
+      .set('Authorization', `Bearer ${advisorToken}`)
+      .attach('file', Buffer.from(`%PDF-1.4\n${nombre}\n%%EOF`), { filename: `${nombre}.pdf`, contentType: 'application/pdf' }).expect(201);
+    await request(server()).patch(`/api/finanzas/pagos/${payment.body.id}/estado`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ accion: 'validar' }).expect(200);
+    return payment.body.id as string;
+  }
+
   beforeAll(async () => {
     exigirBaseDePruebas(); // las pruebas que escriben catálogos y contratos solo corren en bases "test" o "e2e"
     await mkdir('storage/postgres-tests', { recursive: true }); // la prueba de snapshots de comisión cuenta archivos de esa carpeta (ignorada por git)
@@ -1123,6 +1147,9 @@ describe('Pagos con PostgreSQL aislado', () => {
     const cut = await request(server()).post('/api/finanzas/cortes')
       .set('Authorization', `Bearer ${adminToken}`).send({ periodo_inicio: '2027-01-01' }).expect(201);
     cutIds.push(cut.body.id);
+    // Regla vigente del corte: todas las comisiones de los pagos deben estar Dispersadas. Se confirman por el flujo administrativo real.
+    await confirmarDistribucionAdministrativa(firstPayment, adminToken);
+    await confirmarDistribucionAdministrativa(secondPayment, adminToken);
     await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
       .set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
     const preview = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/prenomina/preparacion`)
@@ -1131,10 +1158,15 @@ describe('Pagos con PostgreSQL aislado', () => {
     expect(referralGroups).toHaveLength(2);
     expect(referralGroups.map((group: { receptor_cliente_id: string }) => group.receptor_cliente_id).sort((a: string, b: string) => a.localeCompare(b))).toEqual([firstRef.body.id, secondRef.body.id].sort((a: string, b: string) => a.localeCompare(b)));
     expect(referralGroups.every((group: { receptor: string }) => group.receptor === 'Referidor Igual')).toBe(true);
-    const state = await prisma.estados_prenomina.create({ data: { nombre: `${prefix} Preparada` }, select: { id: true } });
-    prenominaStateIds.push(state.id);
+    // El estado inicial lo fija el servidor: con estado_id el cuerpo se rechaza (forbidNonWhitelisted) y no se crea nada.
+    const inicial = await prisma.estados_prenomina.findUniqueOrThrow({ where: { nombre: 'En preparación' } });
+    await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/prenomina/generar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ estado_id: inicial.id }).expect(400);
+    expect(await prisma.prenomina.count({ where: { corte_id: cut.body.id } })).toBe(0);
     const payroll = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/prenomina/generar`)
-      .set('Authorization', `Bearer ${adminToken}`).send({ estado_id: state.id }).expect(201);
+      .set('Authorization', `Bearer ${adminToken}`).send({}).expect(201);
+    expect(payroll.body.estado_id).toBe(inicial.id);
+    expect(payroll.body.estados_prenomina.nombre).toBe('En preparación');
     expect(payroll.body.detalle_prenomina).toHaveLength(2);
     const detailIds = payroll.body.detalle_prenomina.map((row: { receptor_cliente_id: string }) => row.receptor_cliente_id);
     expect(detailIds.sort((a: string, b: string) => a.localeCompare(b))).toEqual([firstRef.body.id, secondRef.body.id].sort((a: string, b: string) => a.localeCompare(b)));
@@ -1213,6 +1245,7 @@ describe('Pagos con PostgreSQL aislado', () => {
     cutIds.push(firstCut.id);
     await request(server()).get(`/api/finanzas/cortes/${firstCut.id}/preparacion`)
       .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    await confirmarDistribucionAdministrativa(payment.body.id, adminToken); // regla vigente: comisiones Dispersadas antes de generar
     const generated = await request(server()).post(`/api/finanzas/cortes/${firstCut.id}/generar`)
       .set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
     expect(generated.body.resumen).toMatchObject({ cantidad_pagos: 1, total_ingresos: '73.25' });
@@ -1235,6 +1268,103 @@ describe('Pagos con PostgreSQL aislado', () => {
     await request(server()).post(`/api/finanzas/cortes/${secondCut.body.id}/cancelar`)
       .set('Authorization', `Bearer ${adminToken}`).send({}).expect(409);
     expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: payment.body.id } })).toBe(1);
+  });
+
+  it('bloquea generar el corte con una comisión sin dispersar (409) y lo permite con todas Dispersadas (200)', async () => {
+    const adminToken = await tokenFor(adminId);
+    const paymentId = await pagoValidado(contractId, '2027-03-06T14:00:00.000Z', '40.00', 'regla-dispersion');
+    const pendientes = await prisma.comisiones.findMany({ where: { pago_id: paymentId }, select: { estados_comisiones: { select: { nombre: true } } } });
+    expect(pendientes.length).toBeGreaterThan(0);
+    expect(pendientes.every(row => row.estados_comisiones.nombre === 'Pendiente de dispersión')).toBe(true);
+    const cut = await request(server()).post('/api/finanzas/cortes')
+      .set('Authorization', `Bearer ${adminToken}`).send({ periodo_inicio: '2027-03-05' }).expect(201);
+    cutIds.push(cut.body.id);
+    const preview = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/preparacion`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(preview.body.puede_generar).toBe(false);
+    const blocked = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({}).expect(409);
+    expect(blocked.body.message).toMatch(/^No se puede generar el corte todavía\. 1 pago\(s\) Validados aún requieren configurar o confirmar su distribución\./);
+    expect(blocked.body.pagos).toEqual([expect.objectContaining({ pago_id: paymentId, cantidad_comisiones_pendientes: pendientes.length })]);
+    expect(await prisma.detalle_corte.count({ where: { corte_id: cut.body.id } })).toBe(0);
+    expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: paymentId } })).toBe(0);
+    await confirmarDistribucionAdministrativa(paymentId, adminToken);
+    const ready = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/preparacion`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(ready.body.puede_generar).toBe(true);
+    const generated = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
+    expect(generated.body.resumen).toMatchObject({ cantidad_pagos: 1, total_ingresos: '40.00' });
+  });
+
+  // Documenta el comportamiento ACTUAL (no lo cambia); pendiente de confirmar con Emilio.
+  it('documenta qué pasa con un pago Validado sin ninguna comisión: bloquea el corte entero', async () => {
+    const adminToken = await tokenFor(adminId);
+    const sinComision = await pagoValidado(contractId, '2027-03-13T14:00:00.000Z', '30.00', 'sin-comision');
+    const conComision = await pagoValidado(contractId, '2027-03-14T14:00:00.000Z', '20.00', 'con-comision');
+    // Pago heredado: validado antes de existir la distribución. Inserción directa justificada: la API no deja un pago Validado sin comisiones en un servicio no IMSS.
+    const heredadas = (await prisma.comisiones.findMany({ where: { pago_id: sinComision }, select: { id: true } })).map(row => row.id);
+    await prisma.historial_estados_comisiones.deleteMany({ where: { comision_id: { in: heredadas } } });
+    await prisma.comisiones.deleteMany({ where: { id: { in: heredadas } } });
+    await confirmarDistribucionAdministrativa(conComision, adminToken);
+    const cut = await request(server()).post('/api/finanzas/cortes')
+      .set('Authorization', `Bearer ${adminToken}`).send({ periodo_inicio: '2027-03-12' }).expect(201);
+    cutIds.push(cut.body.id);
+    const preview = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/preparacion`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(preview.body.puede_generar).toBe(false);
+    expect(preview.body.incluidos.cantidad).toBe(1); // el pago bien dispersado queda incluido en la vista previa...
+    const blocked = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({}).expect(409); // ...pero el pago sin comisiones bloquea el corte entero
+    expect(blocked.body.pagos).toEqual([expect.objectContaining({ pago_id: sinComision, cantidad_comisiones_pendientes: 0, monto_pendiente: '0.00' })]);
+    expect(blocked.body.pagos[0].motivo).toMatch(/no tiene una distribución de comisiones configurada/);
+    expect(await prisma.detalle_corte.count({ where: { corte_id: cut.body.id } })).toBe(0);
+  });
+
+  // Documenta el comportamiento ACTUAL (no lo cambia); pendiente de confirmar con Emilio.
+  it('documenta qué pasa con pagos M10, M40 y M40R Validados con IMSS sin configurar: se excluyen sin bloquear el corte', async () => {
+    const adminToken = await tokenFor(adminId);
+    const ids: string[] = [];
+    for (const code of ['M10', 'M40', 'M40R'] as const) {
+      const service = await servicioPorCodigo(code);
+      const target = await contract(advisorId, `imss-sin-configurar-${code}`, service.id);
+      ids.push(await pagoValidado(target, '2027-03-20T14:00:00.000Z', '50.00', `imss-${code}`));
+    }
+    for (const id of ids) expect(await prisma.comisiones.count({ where: { pago_id: id } })).toBe(0);
+    const cut = await request(server()).post('/api/finanzas/cortes')
+      .set('Authorization', `Bearer ${adminToken}`).send({ periodo_inicio: '2027-03-19' }).expect(201);
+    cutIds.push(cut.body.id);
+    const preview = await request(server()).get(`/api/finanzas/cortes/${cut.body.id}/preparacion`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(preview.body.puede_generar).toBe(true);
+    expect(preview.body.incluidos.cantidad).toBe(0);
+    expect(preview.body.excluidos.cantidad).toBe(3);
+    expect(preview.body.excluidos.pagos.every((row: { motivo: string }) => /distribución está pendiente de configurar/.test(row.motivo))).toBe(true);
+    const generated = await request(server()).post(`/api/finanzas/cortes/${cut.body.id}/generar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({}).expect(200);
+    expect(generated.body.resumen).toMatchObject({ cantidad_pagos: 0 });
+    expect(await prisma.cortes_pagos_reservados.count({ where: { pago_id: { in: ids } } })).toBe(0); // quedan fuera del corte, sin reservar
+  });
+
+  it('elimina usuarios solo para administrador y solo si están suspendidos; el resto recibe 403', async () => {
+    const adminToken = await tokenFor(adminId);
+    const financialToken = await tokenFor(financialId);
+    const advisorToken = await tokenFor(advisorId);
+    const rolAsesor = await role('asesor');
+    const suspendido = await user(rolAsesor, 'suspendido-borrable');
+    await prisma.usuarios.update({ where: { id: suspendido }, data: { activo: false } });
+    const activo = await user(rolAsesor, 'activo-no-borrable');
+    await request(server()).delete(`/api/usuarios/${suspendido}`).expect(401);
+    for (const token of [financialToken, advisorToken]) {
+      await request(server()).delete(`/api/usuarios/${suspendido}`).set('Authorization', `Bearer ${token}`).expect(403);
+      await request(server()).delete(`/api/usuarios/${activo}`).set('Authorization', `Bearer ${token}`).expect(403);
+    }
+    expect(await prisma.usuarios.count({ where: { id: { in: [suspendido, activo] } } })).toBe(2);
+    // Administrador sobre un usuario activo: se rechaza (400) y se conserva.
+    await request(server()).delete(`/api/usuarios/${activo}`).set('Authorization', `Bearer ${adminToken}`).expect(400);
+    expect(await prisma.usuarios.count({ where: { id: activo } })).toBe(1);
+    await request(server()).delete(`/api/usuarios/${suspendido}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(await prisma.usuarios.count({ where: { id: suspendido } })).toBe(0);
   });
 
   it('excluye asesores y auxiliar administrativo de cortes y limita la consulta de comisiones', async () => {
