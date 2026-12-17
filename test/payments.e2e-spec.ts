@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -122,6 +122,7 @@ describe('Pagos con PostgreSQL aislado', () => {
 
   beforeAll(async () => {
     exigirBaseDePruebas(); // las pruebas que escriben catálogos y contratos solo corren en bases "test" o "e2e"
+    await mkdir('storage/postgres-tests', { recursive: true }); // la prueba de snapshots de comisión cuenta archivos de esa carpeta (ignorada por git)
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
       .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 60_000, isBlocked: false, timeToBlockExpire: 0 }) })
@@ -146,9 +147,10 @@ describe('Pagos con PostgreSQL aislado', () => {
     const service = await servicioPorCodigo('APD');
     serviceId = service.id;
     const otherService = await servicioPorCodigo('M10');
-    const state = await prisma.estados_contratos.create({ data: { nombre: `${prefix} estado`, orden: 1 } });
+    // Desde el #129 las obligaciones de cobro exigen contrato Activo: se usa el estado sembrado por la migración de la semilla de Finanzas (no se crea ni se borra).
+    const state = await prisma.estados_contratos.findUnique({ where: { nombre: 'Activo' } });
+    if (!state) throw new Error('Falta el estado de contrato Activo (migración de la semilla de Finanzas)');
     contractStateId = state.id;
-    contractStateIds.push(state.id);
     contractId = await contract(advisorId, 'contrato');
     await contract(otherAdvisorId, 'otro-contrato');
     otherServiceContractId = await contract(advisorId, 'contrato-m10', otherService.id);
@@ -403,6 +405,17 @@ describe('Pagos con PostgreSQL aislado', () => {
     expect((await prisma.evidencias_pago.findUniqueOrThrow({ where: { id: oldEvidence.body.id } })).vigente).toBe(true);
     expect((await prisma.pagos.findUniqueOrThrow({ where: { id: payment.body.id }, include: { estados_pago: true } })).estados_pago?.nombre)
       .toBe('Rechazado');
+    // Desde el #129 el cambio de método exige antes un comprobante vigente del método nuevo (se prepara con forma_pago_correccion).
+    const datosEfectivo = { motivo: 'Se recibió en efectivo', monto: '150.25', forma_pago_id: cashId,
+      folio_recibo: `${prefix}-CORR`, recibido_por: adminId, lugar_recepcion: 'Caja' };
+    await request(server()).patch(`/api/finanzas/pagos/${payment.body.id}/corregir`)
+      .set('Authorization', `Bearer ${advisorToken}`).send(datosEfectivo).expect(400);
+    expect(await prisma.correcciones_pago.count({ where: { pago_id: payment.body.id } })).toBe(0);
+    const newEvidence = await request(server()).post(`/api/finanzas/pagos/${payment.body.id}/evidencias`)
+      .query({ forma_pago_correccion: cashId })
+      .set('Authorization', `Bearer ${advisorToken}`)
+      .attach('file', Buffer.from('%PDF-1.4\ncomprobante nuevo\n%%EOF'),
+        { filename: 'nuevo.pdf', contentType: 'application/pdf' }).expect(201);
     const corrected = await request(server()).patch(`/api/finanzas/pagos/${payment.body.id}/corregir`)
       .set('Authorization', `Bearer ${advisorToken}`)
       .send({ motivo: 'Se recibió en efectivo', monto: '150.25', forma_pago_id: cashId,
@@ -418,13 +431,7 @@ describe('Pagos con PostgreSQL aislado', () => {
     expect(correctionRows[0].monto_nuevo.toString()).toBe('150.25');
     const old = await prisma.evidencias_pago.findUniqueOrThrow({ where: { id: oldEvidence.body.id } });
     expect(old).toMatchObject({ vigente: false, correccion_sustitucion_id: correctionRows[0].id });
-    await request(server()).patch(`/api/finanzas/pagos/${payment.body.id}/estado`)
-      .set('Authorization', `Bearer ${adminToken}`).send({ accion: 'validar' }).expect(400);
-    const newEvidence = await request(server()).post(`/api/finanzas/pagos/${payment.body.id}/evidencias`)
-      .set('Authorization', `Bearer ${advisorToken}`)
-      .attach('file', Buffer.from('%PDF-1.4\ncomprobante nuevo\n%%EOF'),
-        { filename: 'nuevo.pdf', contentType: 'application/pdf' }).expect(201);
-    expect(newEvidence.body).toMatchObject({ vigente: true, correccion_origen_id: correctionRows[0].id });
+    expect(await prisma.evidencias_pago.findUniqueOrThrow({ where: { id: newEvidence.body.id } })).toMatchObject({ vigente: true, pago_id: payment.body.id });
     const evidenceList = await request(server()).get(`/api/finanzas/pagos/${payment.body.id}/evidencias`)
       .set('Authorization', `Bearer ${advisorToken}`).expect(200);
     expect(evidenceList.body).toHaveLength(2);
@@ -448,6 +455,9 @@ describe('Pagos con PostgreSQL aislado', () => {
     const financialToken = await tokenFor(financialId);
     const payment = await request(server()).post('/api/finanzas/pagos')
       .set('Authorization', `Bearer ${advisorToken}`).send(paymentBody(contractId)).expect(201);
+    await request(server()).post(`/api/finanzas/pagos/${payment.body.id}/evidencias`)
+      .set('Authorization', `Bearer ${advisorToken}`)
+      .attach('file', Buffer.from('%PDF-1.4\ncomprobante\n%%EOF'), { filename: 'c.pdf', contentType: 'application/pdf' }).expect(201);
     await request(server()).patch(`/api/finanzas/pagos/${payment.body.id}/estado`)
       .set('Authorization', `Bearer ${financialToken}`)
       .send({ accion: 'rechazar', comentario: 'Revisar' }).expect(200);
@@ -1010,7 +1020,9 @@ describe('Pagos con PostgreSQL aislado', () => {
       .set('Authorization', `Bearer ${advisorToken}`)
       .attach('file', Buffer.from('%PDF-1.4\nimss\n%%EOF'), { filename: 'imss.pdf', contentType: 'application/pdf' }).expect(201);
     await request(server()).patch(`/api/finanzas/pagos/${payment.body.id}/estado`)
-      .set('Authorization', `Bearer ${adminToken}`).send({ accion: 'validar' }).expect(409);
+      .set('Authorization', `Bearer ${adminToken}`).send({ accion: 'validar' }).expect(200);
+    // Desde el #129 el pago modal se valida sin IMSS configurado, pero no genera comisiones hasta configurar la distribución.
+    expect(await prisma.comisiones.count({ where: { pago_id: payment.body.id } })).toBe(0);
     await request(server()).put(`/api/finanzas/contratos/${target}/comisiones`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ configuracion: [] }).expect(400);
@@ -1019,9 +1031,7 @@ describe('Pagos con PostgreSQL aislado', () => {
       .send({ configuracion: [{ concepto_id: imss.id, valor: '0.0' }] }).expect(400);
     await request(server()).put(`/api/finanzas/contratos/${target}/comisiones`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ configuracion: [{ concepto_id: imss.id, valor: '8.5' }] }).expect(200);
-    await request(server()).patch(`/api/finanzas/pagos/${payment.body.id}/estado`)
-      .set('Authorization', `Bearer ${adminToken}`).send({ accion: 'validar' }).expect(200);
+      .send({ pago_id: payment.body.id, configuracion: [{ concepto_id: imss.id, valor: '8.5' }] }).expect(200);
     const rows = await prisma.comisiones.findMany({ where: { pago_id: payment.body.id }, select: legacyCommissionSelect });
     expect(rows.find(x => x.conceptos_dispersion.nombre === 'IMSS')).toMatchObject({ receptor_dispersion_id: null, beneficiario_id: null, receptor_nombre_snapshot: null });
     expect(rows.find(x => x.conceptos_dispersion.nombre === 'IMSS')?.monto_comision.toFixed(2)).toBe('8.50');

@@ -282,11 +282,21 @@ describe('Documentos del cliente (lectura) con PostgreSQL de pruebas', () => {
     await request(server()).get(`/api/gestion/documental/clientes/${c}/documentos`).set('Authorization', `Bearer ${tA}`).expect(200);
   });
 
-  it('no hay rutas de revisión ni de borrado: PATCH y DELETE sobre /clientes/:id/documentos responden 404 (el POST es la subida, que prueba documentos-subir)', async () => {
-    const c = await cliente(asesorA, 'sin-escritura');
+  it('la revisión (PATCH) existe desde el #91 pero respeta el alcance: el asesor dueño revisa (200), el ajeno 404, el financiero 403, sin token 401; el borrado no existe (404)', async () => {
+    const c = await cliente(asesorA, 'revision');
     const d = await documento(c);
-    await request(server()).patch(rutaD(c, d)).set('Authorization', `Bearer ${tA}`).send({ estatus: 'si' }).expect(404);
-    await request(server()).delete(rutaD(c, d)).set('Authorization', `Bearer ${tA}`).expect(404);
+    // el asesor de otro cliente no puede revisar: 404 y el documento no cambia
+    await request(server()).patch(rutaD(c, d)).set('Authorization', `Bearer ${tB}`).send({ estatus: 'si' }).expect(404);
     expect((await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: d } })).estatus).toBeNull();
+    // el rol financiero no tiene la ruta: 403; sin token: 401
+    await request(server()).patch(rutaD(c, d)).set('Authorization', `Bearer ${tFin}`).send({ estatus: 'si' }).expect(403);
+    await request(server()).patch(rutaD(c, d)).send({ estatus: 'si' }).expect(401);
+    expect((await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: d } })).estatus).toBeNull();
+    // el asesor dueño sí revisa
+    await request(server()).patch(rutaD(c, d)).set('Authorization', `Bearer ${tA}`).send({ estatus: 'si' }).expect(200);
+    expect((await prisma.documentos_clientes.findUniqueOrThrow({ where: { id: d } })).estatus).toBe('si');
+    // no hay ruta de borrado
+    await request(server()).delete(rutaD(c, d)).set('Authorization', `Bearer ${tA}`).expect(404);
+    expect(await prisma.documentos_clientes.count({ where: { id: d } })).toBe(1);
   });
 });
