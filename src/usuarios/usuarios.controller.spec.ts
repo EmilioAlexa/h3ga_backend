@@ -12,6 +12,7 @@ import { UsuariosService } from './usuarios.service';
 
 const jwtSecret = 'test-only-secret-with-at-least-32-characters';
 const administradorId = 'b7598e4a-9925-4e40-9e81-581aee42a906';
+const administradorFinancieroId = 'd07a154c-15b1-466f-9d37-1f28d6f29937';
 const asesorId = 'a5dff4e6-f959-4c29-8516-b90aee13d0ea';
 const inactivoId = '11e48479-d856-46ec-b4b5-eedcb8970190';
 
@@ -37,6 +38,7 @@ describe('UsuariosController (JWT and roles)', () => {
     update: jest.Mock;
     changeRole: jest.Mock;
     changeStatus: jest.Mock;
+    remove: jest.Mock;
   };
   let findUserById: jest.Mock;
 
@@ -52,10 +54,24 @@ describe('UsuariosController (JWT and roles)', () => {
       update: jest.fn().mockResolvedValue(usuarioSeguro),
       changeRole: jest.fn().mockResolvedValue(usuarioSeguro),
       changeStatus: jest.fn().mockResolvedValue(usuarioSeguro),
+      remove: jest.fn().mockResolvedValue(undefined),
     };
 
     const users = new Map([
       [administradorId, { ...usuarioSeguro }],
+      [
+        administradorFinancieroId,
+        {
+          ...usuarioSeguro,
+          id: administradorFinancieroId,
+          rol_id: 2,
+          roles: {
+            id: 2,
+            nombre: 'administrador financiero',
+            descripcion: null,
+          },
+        },
+      ],
       [
         asesorId,
         {
@@ -93,6 +109,7 @@ describe('UsuariosController (JWT and roles)', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api');
     app.useGlobalPipes(
       new ValidationPipe({
         whitelist: true,
@@ -115,14 +132,43 @@ describe('UsuariosController (JWT and roles)', () => {
   });
 
   it('rejects requests without a JWT with 401', async () => {
-    await request(app.getHttpServer()).get('/usuarios').expect(401);
+    await request(app.getHttpServer()).get('/api/usuarios').expect(401);
+  });
+
+  it('registers DELETE /api/usuarios/:id and checks the administrator guard', async () => {
+    const targetId = '00000000-0000-0000-0000-000000000000';
+    await request(app.getHttpServer())
+      .delete(`/api/usuarios/${targetId}`)
+      .expect(401);
+
+    const adminToken = await tokenFor(administradorId);
+    await request(app.getHttpServer())
+      .delete(`/api/usuarios/${targetId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(usuariosService.remove).toHaveBeenCalledWith(
+      targetId,
+      administradorId,
+    );
+
+    const advisorToken = await tokenFor(asesorId);
+    await request(app.getHttpServer())
+      .delete(`/api/usuarios/${targetId}`)
+      .set('Authorization', `Bearer ${advisorToken}`)
+      .expect(403);
+
+    const financeToken = await tokenFor(administradorFinancieroId);
+    await request(app.getHttpServer())
+      .delete(`/api/usuarios/${targetId}`)
+      .set('Authorization', `Bearer ${financeToken}`)
+      .expect(403);
   });
 
   it('allows an active administrator and never returns password_hash', async () => {
     const token = await tokenFor(administradorId);
 
     const response = await request(app.getHttpServer())
-      .get('/usuarios')
+      .get('/api/usuarios')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
 
@@ -135,7 +181,7 @@ describe('UsuariosController (JWT and roles)', () => {
     const token = await tokenFor(asesorId);
 
     await request(app.getHttpServer())
-      .get('/usuarios')
+      .get('/api/usuarios')
       .set('Authorization', `Bearer ${token}`)
       .expect(403);
 
@@ -146,7 +192,7 @@ describe('UsuariosController (JWT and roles)', () => {
     const token = await tokenFor(inactivoId);
 
     await request(app.getHttpServer())
-      .get('/usuarios')
+      .get('/api/usuarios')
       .set('Authorization', `Bearer ${token}`)
       .expect(401);
 
@@ -157,7 +203,7 @@ describe('UsuariosController (JWT and roles)', () => {
     const token = await tokenFor(administradorId);
 
     await request(app.getHttpServer())
-      .post('/usuarios')
+      .post('/api/usuarios')
       .set('Authorization', `Bearer ${token}`)
       .send({
         rol_id: 1,

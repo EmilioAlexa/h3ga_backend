@@ -28,6 +28,72 @@ const usuarioPublicoSelect = {
   },
 } as const;
 
+const usuarioRelationNames = [
+  'retiros_documentos_contrato',
+  'retiros_evidencias_pago',
+  'solicitudes_alta_contrato',
+  'historial_correcciones_contrato',
+  'historial_estados_contrato',
+  'documentos_contrato',
+  'seguimientos_modalidad_creados',
+  'seguimientos_modalidad_actualizados',
+  'avisos',
+  'clientes',
+  'comisiones',
+  'correcciones_pago',
+  'configuracion_comisiones_obsoleta',
+  'contrato_dispersion_detalle_contrato_dispersion_detalle_beneficiario_idTousuarios',
+  'contrato_dispersion_detalle_contrato_dispersion_detalle_creado_porTousuarios',
+  'contratos',
+  'cortes_financieros_cortes_financieros_cerrado_porTousuarios',
+  'cortes_financieros_cortes_financieros_creado_porTousuarios',
+  'credenciales_correo_cliente',
+  'detalle_prenomina',
+  'diagnostico_especializado',
+  'documentos_clientes',
+  'documentos_clientes_eliminados',
+  'envios_documento',
+  'envios_documento_eliminados',
+  'esquemas_dispersion',
+  'etapas_tramite_historial',
+  'eventos_agenda',
+  'evidencias_pago',
+  'cliente_auxiliares_como_auxiliar',
+  'cliente_auxiliares_como_autorizador',
+  'formatos_institucionales_formatos_institucionales_actualizado_porTousuarios',
+  'formatos_institucionales_formatos_institucionales_creado_porTousuarios',
+  'historial_estados_pago',
+  'pagos',
+  'pagos_programados_cancelados',
+  'pagos_recibidos',
+  'prenomina',
+  'tareas_auxiliar_tareas_auxiliar_asignado_porTousuarios',
+  'tareas_auxiliar_tareas_auxiliar_auxiliar_idTousuarios',
+  'tareas_auxiliar_tareas_auxiliar_validado_porTousuarios',
+  'receptores_dispersion_receptor_usuario',
+  'receptores_dispersion_receptor_creador',
+  'historial_configuracion_dispersion',
+  'historial_referidor_cliente',
+  'clientes_eliminaciones',
+  'historial_estados_comisiones',
+  'dispersiones_comision',
+  'historial_estados_corte',
+  'versiones_documento_versiones_documento_revisor_idTousuarios',
+  'versiones_documento_versiones_documento_subido_porTousuarios',
+  'password_reset_codes',
+  'servicios_complementarios_historial',
+] as const;
+
+const usuarioHasDependenciesWhere = (
+  id: string,
+): Prisma.usuariosWhereInput =>
+  ({
+    id,
+    OR: usuarioRelationNames.map((relation) => ({
+      [relation]: { some: {} },
+    })),
+  }) as Prisma.usuariosWhereInput;
+
 @Injectable()
 export class UsuariosService {
   constructor(private readonly prisma: PrismaService) {}
@@ -115,6 +181,43 @@ export class UsuariosService {
         select: usuarioPublicoSelect,
       });
     } catch (error) {
+      this.handlePrismaError(error);
+    }
+  }
+
+  async remove(id: string, currentUserId: string): Promise<void> {
+    this.ensureNotChangingOwnAccess(id, currentUserId);
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const [usuario] = await tx.$queryRaw<
+          Array<{ id: string; activo: boolean }>
+        >`SELECT id, activo FROM "usuarios" WHERE id = ${id}::uuid FOR UPDATE`;
+        if (!usuario) throw new NotFoundException('Usuario no encontrado');
+        if (usuario.activo) {
+          throw new BadRequestException(
+            'Solo se pueden eliminar usuarios suspendidos',
+          );
+        }
+        const relacionada = await tx.usuarios.findFirst({
+          where: usuarioHasDependenciesWhere(id),
+          select: { id: true },
+        });
+        if (relacionada) {
+          throw new ConflictException(
+            'No se puede eliminar este usuario porque tiene clientes, contratos, pagos u otros registros asociados. Puedes mantener su cuenta suspendida para conservar la información.',
+          );
+        }
+        await tx.usuarios.delete({ where: { id } });
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2003'
+      ) {
+        throw new ConflictException(
+          'No se puede eliminar este usuario porque tiene clientes, contratos, pagos u otros registros asociados. Puedes mantener su cuenta suspendida para conservar la información.',
+        );
+      }
       this.handlePrismaError(error);
     }
   }

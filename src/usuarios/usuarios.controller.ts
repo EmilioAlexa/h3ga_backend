@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -130,5 +131,26 @@ export class UsuariosController {
       changeUsuarioStatusDto.activo,
       currentUser.id,
     );
+  }
+
+  @Delete(':id')
+  @ApiOperation({
+    summary: 'Eliminar un usuario suspendido sin registros asociados',
+    description:
+      'Acceso exclusivo para el administrador. Conserva los registros relacionados y bloquea su eliminación.',
+  })
+  @ApiParam({ name: 'id', description: 'UUID del usuario.' })
+  @ApiOkResponse({ description: 'Usuario eliminado.' })
+  @ApiConflictResponse({
+    description: 'El usuario tiene registros asociados y debe conservarse suspendido.',
+  })
+  @ApiNotFoundResponse({ description: 'Usuario no encontrado.' })
+  @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
+  @ApiForbiddenResponse({ description: 'El usuario no tiene el rol administrador.' })
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+  ) {
+    return this.usuariosService.remove(id, currentUser.id);
   }
 }
