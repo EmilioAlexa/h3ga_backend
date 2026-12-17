@@ -6,6 +6,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { exigirBaseDePruebas } from './guarda-base-pruebas';
 import { DocumentStorageService } from '../src/gestion/almacenamiento-documentos/document-storage.service';
 
 jest.setTimeout(120_000);
@@ -34,6 +35,8 @@ describe('RF-45/50: seguimiento y documentos con PostgreSQL de pruebas', () => {
   const existe = async (key: string) => { try { (await storage.get(key)).stream.destroy(); return true; } catch (e) { if (e instanceof NotFoundException) return false; throw e; } };
 
   beforeAll(async () => {
+    exigirBaseDePruebas(); // las pruebas que escriben catálogos y contratos solo corren en bases "test" o "e2e"
+
     if (process.env.H3GA_SC_TEST_DATABASE_VERIFIED !== '1') throw new Error('La base de pruebas local no fue verificada');
     const modulo = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
