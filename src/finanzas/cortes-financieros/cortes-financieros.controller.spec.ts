@@ -97,6 +97,7 @@ describe('CortesFinancierosController integration (HTTP, service, JWT and roles)
   };
 
   const buildTransaction = () => ({
+    $queryRaw: jest.fn(async () => []),
     estados_corte: {
       findUnique: jest.fn(async ({ where }: any) =>
         where.nombre in stateIds
@@ -178,6 +179,23 @@ describe('CortesFinancierosController integration (HTTP, service, JWT and roles)
           if (
             where?.estados_pago?.is?.nombre &&
             payment.estados_pago.nombre !== where.estados_pago.is.nombre
+          )
+            return false;
+          // Filtros de la consulta de pagos IMSS pendientes (M10/M40/M40R sin comisiones y sin reservar).
+          const codes = where?.contratos?.servicios?.codigo_folio?.in;
+          if (codes && !codes.includes((payment.contratos.servicios as any).codigo_folio))
+            return false;
+          if (where?.comisiones?.none && payment.comisiones.length > 0)
+            return false;
+          if (
+            where?.OR &&
+            ['M10', 'M40', 'M40R'].includes((payment.contratos.servicios as any).codigo_folio) &&
+            payment.comisiones.length === 0
+          )
+            return false;
+          if (
+            where?.cortes_pagos_reservados?.is === null &&
+            paymentReservations.some((item) => item.pago_id === payment.id)
           )
             return false;
           return true;
@@ -301,6 +319,13 @@ describe('CortesFinancierosController integration (HTTP, service, JWT and roles)
   });
 
   it('runs create, preview and generate through HTTP and the real service', async () => {
+    payments[0].comisiones = [{
+      id: 'ready-commission',
+      monto_comision: '100.00',
+      estados_comisiones: { nombre: 'Dispersada' },
+      conceptos_dispersion: { id: 1, nombre: 'Asesor' },
+      receptor_nombre_snapshot: 'Asesor de prueba',
+    }];
     const auth = `Bearer ${await tokenFor(ids.admin)}`;
     const created = await request(app.getHttpServer())
       .post('/api/finanzas/cortes')

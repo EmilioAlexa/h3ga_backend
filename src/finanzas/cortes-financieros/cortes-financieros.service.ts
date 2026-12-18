@@ -26,6 +26,9 @@ const ESTADO_ABIERTO = 'Abierto';
 const ESTADO_CERRADO = 'Cerrado';
 const ESTADO_CANCELADO = 'Cancelado';
 const ESTADO_PAGO_VALIDADO = 'Validado';
+const IMSS_PENDING_REASON =
+  'El pago Validado de M10, M40 o M40R tiene el IMSS sin configurar o su dispersión incompleta. Configúralo y confirma su distribución antes de generar el corte.';
+const ESTADO_COMISION_DISPERSADA = 'Dispersada';
 
 const corteListSelect = {
   id: true,
@@ -227,9 +230,21 @@ export class CortesFinancierosService {
       });
       return this.findOne(cutId, user);
     } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const target = error.meta?.target;
+        const uniqueTarget = Array.isArray(target) ? target.join('.') : String(target ?? '');
+        if (/periodo_inicio|cortes_periodos_reservados_pkey/i.test(uniqueTarget)) {
+          throw new ConflictException(
+            'Ya existe un corte no cancelado para el período seleccionado. Consulta el corte existente desde el listado.',
+          );
+        }
+        throw new ConflictException(
+          'No se pudo crear el corte por un conflicto concurrente de datos. Actualiza el listado y consulta si el registro ya existe.',
+        );
+      }
       this.handleWriteError(
         error,
-        'El periodo ya tiene un corte no cancelado.',
+        'No se pudo crear el corte. Actualiza el listado e inténtalo de nuevo.',
       );
     }
   }
@@ -261,6 +276,11 @@ export class CortesFinancierosService {
     const included: typeof payments = [];
     const excluded: Array<{ pago: (typeof payments)[number]; motivo: string }> =
       [];
+    const distributionBlocks: Array<{
+      pago: (typeof payments)[number];
+      motivo: string;
+    }> = [];
+    let imssPendingCount = 0;
     for (const payment of payments) {
       const reservation = reservedByPayment.get(payment.id);
       if (reservation && reservation !== id) {
@@ -275,9 +295,21 @@ export class CortesFinancierosService {
         });
       } else if (IMSS_MODALITIES.includes(payment.contratos?.servicios?.codigo_folio ?? '') &&
           payment.comisiones.length === 0) {
-        excluded.push({ pago: payment, motivo: 'El pago está Validado y su distribución está pendiente de configurar.' });
+        // Candidato real a este corte (Validado, del periodo y sin reservar en otro corte):
+        // ya no se excluye en silencio, impide generar hasta configurar el IMSS.
+        const row = { pago: payment, motivo: IMSS_PENDING_REASON };
+        excluded.push(row);
+        distributionBlocks.push(row);
+        imssPendingCount += 1;
       } else {
-        included.push(payment);
+        const block = this.distributionBlock(payment);
+        if (block) {
+          const row = { pago: payment, motivo: block.reason };
+          excluded.push(row);
+          distributionBlocks.push(row);
+        } else {
+          included.push(payment);
+        }
       }
     }
     const amountIncluded = included.reduce(
@@ -306,6 +338,13 @@ export class CortesFinancierosService {
         total_referencial: amountExcluded.toFixed(2),
         pagos: excluded,
       },
+      puede_generar: distributionBlocks.length === 0,
+      bloqueo_generacion: distributionBlocks.length
+        ? this.blockingMessage(
+            distributionBlocks.length - imssPendingCount,
+            imssPendingCount,
+          )
+        : null,
       comisiones_relacionadas: {
         cantidad: commissions.length,
         total_comisiones: commissions
@@ -328,6 +367,9 @@ export class CortesFinancierosService {
     this.ensureAdmin(user);
     try {
       await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public.cortes_financieros WHERE id = ${id}::uuid FOR UPDATE`,
+        );
         const cut = await this.getCut(id, tx);
         if (cut.estados_corte.nombre !== ESTADO_PREPARACION) {
           throw new ConflictException(
@@ -336,6 +378,21 @@ export class CortesFinancierosService {
         }
         const period = this.periodFromCut(cut);
         const openState = await this.getState(tx, ESTADO_ABIERTO);
+        const lockedPayments = await tx.$queryRaw<Array<{ id: string }>>(
+          Prisma.sql`SELECT p.id FROM public.pagos p
+            JOIN public.estados_pago ep ON ep.id = p.estado_pago_id
+            WHERE p.fecha_pago >= ${period.start} AND p.fecha_pago < ${period.endExclusive}
+              AND ep.nombre = ${ESTADO_PAGO_VALIDADO}
+            ORDER BY p.id FOR UPDATE OF p`,
+        );
+        const paymentIds = lockedPayments.map((payment) => payment.id);
+        if (paymentIds.length) {
+          await tx.$queryRaw(
+            Prisma.sql`SELECT c.id FROM public.comisiones c
+              WHERE c.pago_id IN (${Prisma.join(paymentIds.map((paymentId) => Prisma.sql`${paymentId}::uuid`))})
+              ORDER BY c.pago_id, c.id FOR UPDATE OF c`,
+          );
+        }
         const payments = await tx.pagos.findMany({
           where: {
             fecha_pago: { gte: period.start, lt: period.endExclusive },
@@ -346,7 +403,7 @@ export class CortesFinancierosService {
               { comisiones: { some: {} } },
             ],
           },
-          select: { id: true, monto: true },
+          select: paymentSelect,
           orderBy: { id: 'asc' },
         });
         const previousReservations = payments.length
@@ -362,6 +419,45 @@ export class CortesFinancierosService {
           throw new ConflictException(
             'Uno o más pagos ya están reservados por un corte no cancelado. Vuelve a consultar la preparación.',
           );
+        }
+        const blocked = payments
+          .map((payment) => ({ payment, block: this.distributionBlock(payment) }))
+          .filter((row) => row.block !== null);
+        // Pagos M10/M40/M40R Validados del periodo, sin comisiones (IMSS sin
+        // configurar) y sin reservar en otro corte: candidatos reales a este corte.
+        const imssPending = await tx.pagos.findMany({
+          where: {
+            fecha_pago: { gte: period.start, lt: period.endExclusive },
+            estados_pago: { is: { nombre: ESTADO_PAGO_VALIDADO } },
+            contratos: { servicios: { codigo_folio: { in: IMSS_MODALITIES } } },
+            comisiones: { none: {} },
+            cortes_pagos_reservados: { is: null },
+          },
+          select: paymentSelect,
+          orderBy: { id: 'asc' },
+        });
+        if (blocked.length || imssPending.length) {
+          throw new ConflictException({
+            message: this.blockingMessage(blocked.length, imssPending.length),
+            pagos: [
+              ...blocked.map(({ payment, block }) => ({
+                pago_id: payment.id,
+                folio_contrato: payment.contratos?.folio ?? null,
+                fecha_pago: payment.fecha_pago,
+                cantidad_comisiones_pendientes: block!.count,
+                monto_pendiente: block!.amount.toFixed(2),
+                motivo: block!.reason,
+              })),
+              ...imssPending.map((payment) => ({
+                pago_id: payment.id,
+                folio_contrato: payment.contratos?.folio ?? null,
+                fecha_pago: payment.fecha_pago,
+                cantidad_comisiones_pendientes: 0,
+                monto_pendiente: '0.00',
+                motivo: IMSS_PENDING_REASON,
+              })),
+            ],
+          });
         }
         if (payments.length) {
           await tx.cortes_pagos_reservados.createMany({
@@ -405,6 +501,48 @@ export class CortesFinancierosService {
         'No fue posible generar los detalles porque el periodo o algún pago ya está reservado.',
       );
     }
+  }
+
+  private blockingMessage(distribution: number, imss: number): string {
+    const parts: string[] = [];
+    if (distribution > 0) {
+      parts.push(
+        `${distribution} pago(s) Validados aún requieren configurar o confirmar su distribución. Revisa las dispersiones de esos pagos antes de continuar.`,
+      );
+    }
+    if (imss > 0) {
+      parts.push(
+        `Existen ${imss} pago(s) Validados de M10, M40 o M40R pendientes de configurar IMSS o completar su dispersión. Configúralos antes de generar el corte.`,
+      );
+    }
+    return `No se puede generar el corte todavía. ${parts.join(' ')}`;
+  }
+
+  private distributionBlock(
+    payment: Prisma.pagosGetPayload<{ select: typeof paymentSelect }>,
+  ): { count: number; amount: Prisma.Decimal; reason: string } | null {
+    if (payment.comisiones.length === 0) {
+      return {
+        count: 0,
+        amount: new Prisma.Decimal(0),
+        reason:
+          'El pago no tiene una distribución de comisiones configurada. Configúrala y confirma sus comisiones antes de generar el corte.',
+      };
+    }
+    const pending = payment.comisiones.filter(
+      (commission) =>
+        commission.estados_comisiones?.nombre !== ESTADO_COMISION_DISPERSADA,
+    );
+    if (pending.length === 0) return null;
+    const amount = pending.reduce(
+      (sum, commission) => sum.plus(commission.monto_comision),
+      new Prisma.Decimal(0),
+    );
+    return {
+      count: pending.length,
+      amount,
+      reason: `Distribución pendiente de confirmar: ${pending.length} comisión(es) por $${amount.toFixed(2)}. Confirma esas dispersiones antes de generar el corte.`,
+    };
   }
 
   async close(id: string, dto: ChangeEstadoCorteDto, user: UsuarioAutenticado) {

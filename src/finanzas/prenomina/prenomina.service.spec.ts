@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrenominasService } from './prenomina.service';
 
@@ -85,6 +85,7 @@ describe('PrenominasService', () => {
         destino: 'Referidor',
         receptor: 'Receptor de prueba',
         movimientos: 2,
+        comision_ids: ['commission-1', 'commission-2'],
         monto_referencial: '135.50',
       }),
     ]);
@@ -105,6 +106,7 @@ describe('PrenominasService', () => {
   it('creates grouped details and attaches each source commission atomically', async () => {
     const row = commission();
     const tx = {
+      $queryRaw: jest.fn(),
       cortes_financieros: {
         findUnique: jest.fn().mockResolvedValue({ estados_corte: { nombre: 'Cerrado' } }),
       },
@@ -127,7 +129,7 @@ describe('PrenominasService', () => {
     const service = new PrenominasService(prisma as never);
     jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'prenomina-id' } as never);
 
-    await service.generate('cut-id', { estado_id: 17 }, admin);
+    await service.generate('cut-id', {}, admin);
 
     expect(tx.prenomina.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -160,6 +162,7 @@ describe('PrenominasService', () => {
       commission({ id: 'commission-b', receptor_dispersion_id: null, receptor_cliente_id: 'client-ref-b' }),
     ];
     const tx = {
+      $queryRaw: jest.fn(),
       cortes_financieros: { findUnique: jest.fn().mockResolvedValue({ id: 'cut-id', estados_corte: { nombre: 'Cerrado' } }) },
       estados_prenomina: { findUnique: jest.fn().mockResolvedValue({ id: 17 }) },
       prenomina: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'pren-id' }) },
@@ -178,8 +181,9 @@ describe('PrenominasService', () => {
     const preview = await service.preview('cut-id', admin);
     expect(preview.por_receptor).toHaveLength(2);
     expect(preview.por_receptor.map(row => row.receptor_cliente_id)).toEqual(['client-ref-a', 'client-ref-b']);
+    expect(preview.por_receptor.map(row => row.comision_ids)).toEqual([['commission-a'], ['commission-b']]);
     jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'pren-id' } as never);
-    await service.generate('cut-id', { estado_id: 17 }, admin);
+    await service.generate('cut-id', {}, admin);
     expect(tx.detalle_prenomina.create).toHaveBeenCalledTimes(2);
     expect(tx.detalle_prenomina.create).toHaveBeenNthCalledWith(1, expect.objectContaining({
       data: expect.objectContaining({ receptor_cliente_id: 'client-ref-a', receptor_dispersion_id: null }),
@@ -193,6 +197,25 @@ describe('PrenominasService', () => {
     expect(tx.comisiones.updateMany).toHaveBeenNthCalledWith(2, {
       where: { id: { in: ['commission-b'] }, detalle_prenomina_id: null }, data: { detalle_prenomina_id: 'detail-b' },
     });
+  });
+
+  it.each(['Cancelado', 'En preparación'])('does not generate an empty or cancelled cut (%s)', async (nombre) => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      cortes_financieros: { findUnique: jest.fn().mockResolvedValue({ id: 'cut', estados_corte: { nombre } }) },
+      estados_prenomina: { findUnique: jest.fn().mockResolvedValue({ id: 17 }) },
+      prenomina: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      detalle_corte: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new PrenominasService({
+      ...tx,
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as never);
+    const preview = await service.preview('cut', admin);
+    expect(preview).toMatchObject({ comisiones_elegibles: 0, total_referencial: '0.00',
+      impedimento_generacion: expect.any(String) });
+    await expect(service.generate('cut', {}, admin)).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.prenomina.create).not.toHaveBeenCalled();
   });
 
   it('preserves grouping by user and configured receiver for other personal destinations', async () => {
@@ -214,5 +237,115 @@ describe('PrenominasService', () => {
     expect(result.por_receptor).toHaveLength(4);
     expect(result.por_receptor.map(row => row.destino).sort((a, b) => a.localeCompare(b))).toEqual(['Asesor', 'Bróker', 'Director', 'Gerente']);
     expect(result.por_receptor.every(row => row.receptor_cliente_id === null)).toBe(true);
+  });
+
+  it('transitions preparation, cancellation and reactivation transactionally on the same row', async () => {
+    let currentName = 'En preparación';
+    const tx = {
+      $queryRaw: jest.fn(),
+      prenomina: {
+        findUnique: jest.fn(async () => ({
+          id: 'payroll-id', corte_id: 'cut-id', estado_id: 1, observaciones: null,
+          estados_prenomina: { nombre: currentName },
+          cortes_financieros: { estados_corte: { nombre: 'Cerrado' } },
+        })),
+        updateMany: jest.fn(async ({ data }: any) => {
+          currentName = data.estado_id === 2 ? 'Generada' : data.estado_id === 3 ? 'Cancelada' : 'En preparación';
+          return { count: 1 };
+        }),
+      },
+      estados_prenomina: {
+        findUnique: jest.fn(async ({ where }: any) => ({
+          id: where.nombre === 'Generada' ? 2 : where.nombre === 'Cancelada' ? 3 : 1,
+        })),
+      },
+      detalle_prenomina: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'detail-id', comisiones: [{ id: 'commission-id', detalle_prenomina_id: 'detail-id' }] },
+        ]),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((work: (client: typeof tx) => unknown) => work(tx)),
+    };
+    const service = new PrenominasService(prisma as never);
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'payroll-id' } as never);
+
+    await service.markGenerated('payroll-id', admin);
+    expect(currentName).toBe('Generada');
+    currentName = 'En preparación';
+    await service.cancel('payroll-id', admin);
+    expect(currentName).toBe('Cancelada');
+    await service.reactivate('payroll-id', admin);
+    expect(currentName).toBe('En preparación');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects cancelling a generated prenomina and rejects stale state writes', async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      prenomina: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'payroll-id', corte_id: 'cut-id', estado_id: 2, observaciones: null,
+          estados_prenomina: { nombre: 'Generada' },
+          cortes_financieros: { estados_corte: { nombre: 'Cerrado' } },
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      estados_prenomina: { findUnique: jest.fn().mockResolvedValue({ id: 3 }) },
+    };
+    const service = new PrenominasService({
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as never);
+    await expect(service.cancel('payroll-id', admin))
+      .rejects.toThrow('No se puede cancelar');
+    expect(tx.prenomina.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('edits observations only while in preparation using an expected-value check', async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      prenomina: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'payroll-id', estado_id: 1, observaciones: 'Anterior',
+          estados_prenomina: { nombre: 'En preparación' },
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const service = new PrenominasService({
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as never);
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'payroll-id', observaciones: 'Nueva' } as never);
+
+    const result = await service.updateObservations('payroll-id', {
+      observaciones: 'Nueva', observaciones_esperadas: 'Anterior',
+    }, admin);
+
+    expect(result).toMatchObject({ id: 'payroll-id', observaciones: 'Nueva' });
+    expect(tx.prenomina.updateMany).toHaveBeenCalledWith({
+      where: { id: 'payroll-id', estado_id: 1, observaciones: 'Anterior' },
+      data: { observaciones: 'Nueva' },
+    });
+  });
+
+  it('rejects observation edits when the record is stale or no longer in preparation', async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      prenomina: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'payroll-id', estado_id: 2, observaciones: 'Cambió',
+          estados_prenomina: { nombre: 'Generada' },
+        }),
+        updateMany: jest.fn(),
+      },
+    };
+    const service = new PrenominasService({
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as never);
+    await expect(service.updateObservations('payroll-id', {
+      observaciones: 'Nueva', observaciones_esperadas: 'Anterior',
+    }, admin)).rejects.toThrow('Solo se pueden editar observaciones');
+    expect(tx.prenomina.updateMany).not.toHaveBeenCalled();
   });
 });

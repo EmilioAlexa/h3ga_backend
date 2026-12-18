@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   ParseUUIDPipe,
   Post,
   Query,
@@ -27,6 +28,7 @@ import { Roles } from '../../roles/decorators/roles.decorator';
 import { RolesGuard } from '../../roles/guards/roles.guard';
 import { CreatePrenominaDto } from './dto/create-prenomina.dto';
 import { QueryPrenominasDto } from './dto/query-prenominas.dto';
+import { UpdatePrenominaObservacionesDto } from './dto/update-prenomina-observaciones.dto';
 import { PrenominasService } from './prenomina.service';
 
 type AuthUser = { id: string; activo: boolean; roles: { nombre: string } };
@@ -52,7 +54,7 @@ export class PrenominasController {
   @ApiOperation({ summary: 'Previsualizar comisiones personales del corte para prenómina' })
   @ApiOkResponse({ description: 'Movimientos elegibles agrupados por concepto y receptor; Referidor se distingue por receptor_cliente_id aunque dos clientes tengan el mismo nombre.' })
   @ApiNotFoundResponse({ description: 'No se encontró el corte.' })
-  @ApiConflictResponse({ description: 'El corte ya cuenta con una prenómina.' })
+  @ApiConflictResponse({ description: 'El corte tiene una comisión sin receptor identificable.' })
   @ApiUnauthorizedResponse({ description: 'Falta un JWT válido.' })
   @ApiForbiddenResponse({ description: 'Solo administración puede revisar prenómina.' })
   preview(@Param('corteId', ParseUUIDPipe) corteId: string, @CurrentUser() user: AuthUser) {
@@ -83,5 +85,37 @@ export class PrenominasController {
   @ApiForbiddenResponse({ description: 'Solo administración puede consultar prenóminas.' })
   findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.prenominas.findOne(id, user);
+  }
+
+  @Patch('prenominas/:id/generada')
+  @ApiOperation({ summary: 'Marcar como Generada una prenómina En preparación' })
+  @ApiOkResponse({ description: 'Actualiza el estado del mismo registro de prenómina.' })
+  @ApiConflictResponse({ description: 'La prenómina ya cambió de estado.' })
+  markGenerated(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.prenominas.markGenerated(id, user);
+  }
+
+  @Patch('prenominas/:id/cancelar')
+  @ApiOperation({ summary: 'Cancelar una prenómina En preparación conservando sus partidas' })
+  @ApiOkResponse({ description: 'Actualiza el estado y conserva la prenómina y sus partidas originales.' })
+  cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.prenominas.cancel(id, user);
+  }
+
+  @Patch('prenominas/:id/reactivar')
+  @ApiOperation({ summary: 'Reactivar la misma prenómina Cancelada si sus relaciones siguen vigentes' })
+  @ApiOkResponse({ description: 'Devuelve a En preparación la misma prenómina, conservando sus partidas originales.' })
+  reactivate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.prenominas.reactivate(id, user);
+  }
+
+  @Patch('prenominas/:id/observaciones')
+  @ApiOperation({ summary: 'Editar observaciones con control optimista de concurrencia' })
+  updateObservations(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePrenominaObservacionesDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.prenominas.updateObservations(id, dto, user);
   }
 }

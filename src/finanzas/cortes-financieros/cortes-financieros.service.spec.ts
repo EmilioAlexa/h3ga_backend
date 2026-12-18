@@ -55,6 +55,28 @@ const payment = (id: string, state: string, amount: string) => ({
   comisiones: [],
 });
 
+const markDistributionDispersed = (row: ReturnType<typeof payment>) => {
+  row.comisiones = [{
+    id: `commission-${row.id}`,
+    pago_id: row.id,
+    monto_base: new Prisma.Decimal(row.monto),
+    monto_comision: new Prisma.Decimal('100.00'),
+    valor_aplicado: new Prisma.Decimal('10'),
+    tipo_calculo: 'porcentaje',
+    dispersiones_comision: null,
+    receptor_nombre_snapshot: 'Receptor de prueba',
+    estado_id: 2,
+    concepto_id: 1,
+    conceptos_dispersion: {
+      id: 1,
+      nombre: 'Asesor',
+      incluye_en_prenomina: true,
+      es_remanente: false,
+    },
+    estados_comisiones: { id: 2, nombre: 'Dispersada' },
+  }] as any;
+};
+
 describe('CortesFinancierosService', () => {
   let service: CortesFinancierosService;
   let prisma: Record<string, any>;
@@ -109,6 +131,7 @@ describe('CortesFinancierosService', () => {
     };
 
     tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       estados_corte: {
         findUnique: jest.fn(async ({ where }: any) =>
           where.nombre in stateIds
@@ -175,12 +198,32 @@ describe('CortesFinancierosService', () => {
       },
       pagos: {
         findMany: jest.fn(async ({ where }: any = {}) =>
-          where?.estados_pago?.is?.nombre
-            ? payments.filter(
-                (row) =>
-                  row.estados_pago?.nombre === where.estados_pago.is.nombre,
-              )
-            : payments,
+          payments.filter((row: any) => {
+            if (
+              where?.estados_pago?.is?.nombre &&
+              row.estados_pago?.nombre !== where.estados_pago.is.nombre
+            )
+              return false;
+            // Filtros de la consulta de pagos IMSS pendientes (M10/M40/M40R sin comisiones y sin reservar).
+            const codes = where?.contratos?.servicios?.codigo_folio?.in;
+            if (codes && !codes.includes(row.contratos?.servicios?.codigo_folio))
+              return false;
+            if (where?.comisiones?.none && row.comisiones.length > 0)
+              return false;
+            // La consulta principal descarta los IMSS sin comisiones (OR del servicio): los trata la consulta de IMSS pendientes.
+            if (
+              where?.OR &&
+              ['M10', 'M40', 'M40R'].includes(row.contratos?.servicios?.codigo_folio) &&
+              row.comisiones.length === 0
+            )
+              return false;
+            if (
+              where?.cortes_pagos_reservados?.is === null &&
+              paymentReservations.some((item) => item.pago_id === row.pago_id || item.pago_id === row.id)
+            )
+              return false;
+            return true;
+          }),
         ),
       },
       detalle_corte: {
@@ -246,6 +289,24 @@ describe('CortesFinancierosService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('reports the real duplicate-period conflict when the unique period key is hit', async () => {
+    const duplicate = new Prisma.PrismaClientKnownRequestError(
+      'unique violation',
+      {
+        code: 'P2002',
+        clientVersion: 'unit-test',
+        meta: { target: ['periodo_inicio'] },
+      },
+    );
+    tx.cortes_periodos_reservados.create.mockRejectedValueOnce(duplicate);
+    await expect(service.create({ periodo_inicio: '2026-11-06' }, admin))
+      .rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: expect.stringContaining('Ya existe un corte no cancelado'),
+        }),
+      });
+  });
+
   it('previews validated payments separately from excluded payments and commissions', async () => {
     (payments[0] as any).comisiones.push({
       id: 'a9024f50-5e76-4e53-b6c3-05eac1bf2401',
@@ -264,16 +325,20 @@ describe('CortesFinancierosService', () => {
       estados_comisiones: { id: 1, nombre: 'Pendiente de dispersión' },
     });
     const preview = await service.preview(ids.cut, admin);
-    expect(preview.incluidos.cantidad).toBe(1);
-    expect(preview.incluidos.total_ingresos).toBe('1000.00');
-    expect(preview.excluidos.cantidad).toBe(1);
+    expect(preview.incluidos.cantidad).toBe(0);
+    expect(preview.incluidos.total_ingresos).toBe('0.00');
+    expect(preview.excluidos.cantidad).toBe(2);
     expect(preview.excluidos.pagos[0].motivo).toContain(
-      'Pendiente de revisión financiera',
+      'Distribución pendiente de confirmar',
     );
-    expect(preview.comisiones_relacionadas.total_comisiones).toBe('100.00');
+    expect(preview.puede_generar).toBe(false);
+    expect(preview.bloqueo_generacion).toContain('No se puede generar el corte');
+    expect(preview.excluidos.pagos[0].motivo).toContain('$100.00');
+    expect(preview.comisiones_relacionadas.total_comisiones).toBe('0.00');
   });
 
   it('generates one immutable payment detail per eligible payment and opens the cut', async () => {
+    markDistributionDispersed(payments[0]);
     await service.generate(ids.cut, { comentario: 'Revisado' }, admin);
     expect(paymentReservations).toEqual([
       { pago_id: ids.payment, corte_id: ids.cut },
@@ -293,7 +358,130 @@ describe('CortesFinancierosService', () => {
     });
   });
 
+  it('blocks a mixed candidate set before reserving any payment when a commission is pending', async () => {
+    markDistributionDispersed(payments[0]);
+    payments = [
+      payments[0],
+      payment(ids.otherPayment, 'Validado', '250.00'),
+    ];
+    payments[1].comisiones = [{
+      id: 'pending-commission',
+      monto_comision: new Prisma.Decimal('12.50'),
+      estados_comisiones: { nombre: 'Pendiente de dispersión' },
+    }] as any;
+    await expect(service.generate(ids.cut, {}, admin)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        message: expect.stringContaining('aún requieren configurar o confirmar'),
+        pagos: expect.arrayContaining([
+          expect.objectContaining({
+            pago_id: ids.otherPayment,
+            cantidad_comisiones_pendientes: 1,
+            monto_pendiente: '12.50',
+          }),
+        ]),
+      }),
+    });
+    expect(paymentReservations).toHaveLength(0);
+    expect(details).toHaveLength(0);
+    expect(cut.state).toBe('En preparación');
+    expect(tx.cortes_pagos_reservados.createMany).not.toHaveBeenCalled();
+  });
+
+  it('blocks validated payments with no distribution instead of silently cutting them', async () => {
+    payments = [payment(ids.payment, 'Validado', '100.00')];
+    await expect(service.generate(ids.cut, {}, admin)).rejects.toMatchObject({
+      response: expect.objectContaining({
+        message: expect.stringContaining('aún requieren configurar o confirmar'),
+        pagos: expect.arrayContaining([
+          expect.objectContaining({
+            pago_id: ids.payment,
+            cantidad_comisiones_pendientes: 0,
+            monto_pendiente: '0.00',
+          }),
+        ]),
+      }),
+    });
+    expect(tx.cortes_pagos_reservados.createMany).not.toHaveBeenCalled();
+    expect(cut.state).toBe('En preparación');
+  });
+
+  describe('validated M10/M40/M40R payments with IMSS not configured', () => {
+    const imssPayment = (id: string, code: string) => {
+      const row = payment(id, 'Validado', '50.00');
+      (row.contratos.servicios as any).codigo_folio = code;
+      return row;
+    };
+
+    it('responds 409 with the pending list instead of silently excluding them', async () => {
+      markDistributionDispersed(payments[0]);
+      payments = [payments[0], imssPayment(ids.otherPayment, 'M10')];
+      await expect(service.generate(ids.cut, {}, admin)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: expect.stringContaining(
+            'Existen 1 pago(s) Validados de M10, M40 o M40R pendientes de configurar IMSS o completar su dispersión',
+          ),
+          pagos: [
+            expect.objectContaining({
+              pago_id: ids.otherPayment,
+              folio_contrato: 'CONT-01',
+              cantidad_comisiones_pendientes: 0,
+              monto_pendiente: '0.00',
+            }),
+          ],
+        }),
+      });
+      expect(tx.cortes_pagos_reservados.createMany).not.toHaveBeenCalled();
+      expect(details).toHaveLength(0);
+      expect(cut.state).toBe('En preparación');
+    });
+
+    it('does not block when the IMSS payment is reserved by another cut', async () => {
+      markDistributionDispersed(payments[0]);
+      payments = [payments[0], imssPayment(ids.otherPayment, 'M40')];
+      paymentReservations.push({ pago_id: ids.otherPayment, corte_id: 'other-cut' });
+      await service.generate(ids.cut, {}, admin);
+      expect(cut.state).toBe('Abierto');
+      expect(details.map((detail) => detail.pago_id)).toEqual([ids.payment]);
+    });
+
+    it('reports both kinds of impediment together without hiding either', async () => {
+      payments = [
+        payment(ids.payment, 'Validado', '100.00'),
+        imssPayment(ids.otherPayment, 'M40R'),
+      ];
+      await expect(service.generate(ids.cut, {}, admin)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: expect.stringMatching(
+            /1 pago\(s\) Validados aún requieren configurar o confirmar su distribución\..*Existen 1 pago\(s\) Validados de M10, M40 o M40R pendientes de configurar IMSS/,
+          ),
+          pagos: expect.arrayContaining([
+            expect.objectContaining({ pago_id: ids.payment }),
+            expect.objectContaining({ pago_id: ids.otherPayment }),
+          ]),
+        }),
+      });
+    });
+
+    it('shows puede_generar=false and lists them as excluded in the preview', async () => {
+      markDistributionDispersed(payments[0]);
+      payments = [payments[0], imssPayment(ids.otherPayment, 'M10')];
+      const preview = await service.preview(ids.cut, admin);
+      expect(preview.puede_generar).toBe(false);
+      expect(preview.bloqueo_generacion).toContain(
+        'Existen 1 pago(s) Validados de M10, M40 o M40R pendientes de configurar IMSS',
+      );
+      expect(preview.incluidos.cantidad).toBe(1);
+      expect(preview.excluidos.pagos).toEqual([
+        expect.objectContaining({
+          pago: expect.objectContaining({ id: ids.otherPayment }),
+          motivo: expect.stringContaining('IMSS sin configurar'),
+        }),
+      ]);
+    });
+  });
+
   it('rolls back the open transition when a payment reservation conflicts', async () => {
+    markDistributionDispersed(payments[0]);
     const duplicate = new Prisma.PrismaClientKnownRequestError(
       'unique violation',
       { code: 'P2002', clientVersion: 'unit-test' },
@@ -349,6 +537,7 @@ describe('CortesFinancierosService', () => {
   });
 
   it('allows a payment to be reserved by a new cut after the previous cut is cancelled', async () => {
+    markDistributionDispersed(payments[0]);
     cut.state = 'Abierto';
     details.push({ id: 'detail-old', corte_id: ids.cut, pago_id: ids.payment, monto: new Prisma.Decimal('1000.00') });
     paymentReservations.push({ pago_id: ids.payment, corte_id: ids.cut });
