@@ -1,6 +1,15 @@
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
+function normalizarOrden(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const v = value.trim().toLowerCase();
+  if (v === 'más recientes' || v === 'mas recientes' || v === 'mas_recientes' || v === 'recientes') return 'recientes';
+  if (v === 'más antiguos' || v === 'mas antiguos' || v === 'mas_antiguos' || v === 'antiguos') return 'antiguos';
+  if (v === 'nombre' || v === 'compromiso') return v;
+  return value.trim();
+}
+
 export class QueryProcesoFinalClientesDto {
   @IsOptional()
   @Type(() => Number)
@@ -36,6 +45,12 @@ export class QueryProcesoFinalClientesDto {
   estatus_id?: number;
 
   @IsOptional()
-  @IsIn(['nombre', 'compromiso'])
-  orden: 'nombre' | 'compromiso' = 'nombre';
+  @Transform(({ value }) => normalizarOrden(value))
+  @IsIn(['nombre', 'compromiso', 'recientes', 'antiguos'])
+  orden: 'nombre' | 'compromiso' | 'recientes' | 'antiguos' = 'nombre';
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsIn(['Pendiente', 'En proceso', 'Finalizado', 'Cancelado'])
+  estado?: 'Pendiente' | 'En proceso' | 'Finalizado' | 'Cancelado';
 }

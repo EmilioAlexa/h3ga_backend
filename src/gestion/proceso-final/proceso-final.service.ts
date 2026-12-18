@@ -71,10 +71,16 @@ export class ProcesoFinalService {
     // La selección de tarjetas se filtra por una etapa, pero el progreso se calcula
     // con todas las etapas del Proceso Final que correspondan al cliente.
     const etapaFiltro: Prisma.etapas_tramiteWhereInput = {
-      ...this.whereEtapasProcesoFinal(),
-      ...(query.etapa_paso
-        ? { etapas_proceso: { numero_paso: query.etapa_paso } }
-        : {}),
+      etapas_proceso: {
+        numero_paso: query.etapa_paso ? query.etapa_paso : { in: [8, 9, 10] },
+      },
+      estatus_tramite: {
+        is: {
+          categoria: {
+            not: 'no_aplica',
+          },
+        },
+      },
       ...(query.estatus_id ? { estatus_id: query.estatus_id } : {}),
     };
     const terminos = query.q?.split(/\s+/).filter(Boolean) ?? [];
@@ -104,6 +110,7 @@ export class ProcesoFinalService {
         nombre: true,
         apellido_paterno: true,
         apellido_materno: true,
+        fecha_ingreso: true,
         etapas_tramite: {
           where: this.whereEtapasProcesoFinal(),
           select: etapaSelect,
@@ -112,14 +119,34 @@ export class ProcesoFinalService {
       },
       orderBy: [{ apellido_paterno: 'asc' }, { nombre: 'asc' }, { id: 'asc' }],
     });
-    const cards = clientes.map((cliente) => this.toClienteCard(cliente));
+    let cards = clientes.map((cliente) => this.toClienteCard(cliente));
+
+    // RF-35: filtro por estado general del Proceso Final (antes de ordenar/paginar).
+    if (query.estado) {
+      cards = cards.filter((card) => card.estado === query.estado);
+    }
+
     if (query.orden === 'compromiso') {
       cards.sort(
         (a, b) =>
           this.dateSortKey(a.proximo_compromiso) -
           this.dateSortKey(b.proximo_compromiso),
       );
+    } else if (query.orden === 'recientes' || query.orden === 'antiguos') {
+      const dir = query.orden === 'recientes' ? -1 : 1;
+      cards.sort((a, b) => {
+        const aNull = a.fecha_ingreso == null;
+        const bNull = b.fecha_ingreso == null;
+        if (aNull !== bNull) return aNull ? 1 : -1; // nulls siempre al final
+        const diff = (a.fecha_ingreso?.getTime() ?? 0) - (b.fecha_ingreso?.getTime() ?? 0);
+        if (diff !== 0) return diff * dir;
+        return (
+          a.nombre.localeCompare(b.nombre, 'es') ||
+          a.cliente_id.localeCompare(b.cliente_id)
+        );
+      });
     }
+
     const total = cards.length;
     const offset = (query.page - 1) * query.limit;
     return {
@@ -135,16 +162,38 @@ export class ProcesoFinalService {
 
   async findIndicadores(user: UsuarioProcesoFinal) {
     this.assertAsesor(user);
+
     const base: Prisma.etapas_tramiteWhereInput = {
-      clientes: { asesor_id: user.id },
+      clientes: {
+        asesor_id: user.id,
+        etapas_tramite: {
+          some: {
+            etapas_proceso: {
+              numero_paso: { in: [8, 9, 10] },
+            },
+            estatus_tramite: {
+              is: {
+                categoria: { not: 'no_aplica' },
+              },
+            },
+          },
+        },
+      },
       ...this.whereEtapasProcesoFinal(),
     };
+
     const noAplica = {
-      estatus_tramite: { is: { categoria: 'no_aplica' as categoria_tramite } },
+      estatus_tramite: {
+        is: {
+          categoria: 'no_aplica' as categoria_tramite,
+        },
+      },
     };
+
     const hoy = fechaLocal(this.reloj.ahora());
 
     const [
+      porIniciar,
       enProceso,
       finalizadas,
       restringidas,
@@ -154,39 +203,77 @@ export class ProcesoFinalService {
       this.prisma.etapas_tramite.count({
         where: {
           ...base,
-          estatus_tramite: { is: { categoria: 'en_proceso' } },
+          estatus_id: ESTATUS_POR_INICIAR,
         },
       }),
+
       this.prisma.etapas_tramite.count({
         where: {
           ...base,
-          estatus_tramite: { is: { categoria: 'completado' } },
+          estatus_tramite: {
+            is: { categoria: 'en_proceso' },
+          },
         },
       }),
+
       this.prisma.etapas_tramite.count({
-        where: { ...base, estatus_tramite: { is: { categoria: 'excepcion' } } },
+        where: {
+          ...base,
+          estatus_tramite: {
+            is: { categoria: 'completado' },
+          },
+        },
       }),
+
+      this.prisma.etapas_tramite.count({
+        where: {
+          ...base,
+          estatus_id: { in: [7, 9] },
+        },
+      }),
+
       this.prisma.etapas_tramite.findMany({
         where: {
           ...base,
           NOT: [
             noAplica,
-            { estatus_tramite: { is: { categoria: 'completado' } } },
+            {
+              estatus_tramite: {
+                is: { categoria: 'completado' },
+              },
+            },
+            {
+              estatus_id: 8,
+            },
           ],
           fecha_compromiso: { not: null },
         },
-        select: { id: true, fecha_compromiso: true },
+        select: {
+          id: true,
+          fecha_compromiso: true,
+        },
       }),
+
       this.prisma.etapas_tramite.findMany({
         where: {
           ...base,
           NOT: [
             noAplica,
-            { estatus_tramite: { is: { categoria: 'completado' } } },
+            {
+              estatus_tramite: {
+                is: { categoria: 'completado' },
+              },
+            },
+            {
+              estatus_id: 8,
+            },
           ],
           fecha_compromiso: { not: null },
         },
-        select: { cliente_id: true, fecha_compromiso: true },
+        select: {
+          cliente_id: true,
+          fecha_compromiso: true,
+        },
       }),
     ]);
 
@@ -195,6 +282,7 @@ export class ProcesoFinalService {
         e.fecha_compromiso &&
         e.fecha_compromiso.toISOString().slice(0, 10) < hoy,
     ).length;
+
     const clientesConCompromisosProgramados = new Set(
       programadosRows
         .filter(
@@ -206,6 +294,7 @@ export class ProcesoFinalService {
     ).size;
 
     return {
+      etapas_por_iniciar: porIniciar,
       etapas_en_proceso: enProceso,
       etapas_finalizadas: finalizadas,
       etapas_restringidas: restringidas,
@@ -306,7 +395,16 @@ export class ProcesoFinalService {
     this.assertAsesor(user);
     const etapas = await this.prisma.etapas_tramite.findMany({
       where: {
-        clientes: { asesor_id: user.id },
+        clientes: {
+          asesor_id: user.id,
+          // Mismo universo PF del listado/indicadores: clientes con al menos una fase F8-F10 aplicable.
+          etapas_tramite: {
+            some: {
+              etapas_proceso: { numero_paso: { in: [8, 9, 10] } },
+              estatus_tramite: { is: { categoria: { not: 'no_aplica' } } },
+            },
+          },
+        },
         ...this.whereEtapasProcesoFinal(),
         fecha_compromiso: { not: null },
       },
@@ -648,6 +746,11 @@ export class ProcesoFinalService {
     if (dto.fecha_compromiso !== undefined)
       data.fecha_compromiso = this.toDate(dto.fecha_compromiso);
 
+    if (cambioEstatus && etapa.estatus_id === ESTATUS_FINALIZADO && nuevoEstatusId !== ESTATUS_FINALIZADO) {
+      // Al reabrir una etapa finalizada, la fecha de finalización ya no aplica.
+      data.fecha_completada = null;
+    }
+
     if (nuevoEstatusId === ESTATUS_POR_INICIAR) {
       data.avance_porcentaje = 10;
     } else if (ESTATUS_EN_PROCESO.has(nuevoEstatusId)) {
@@ -816,20 +919,73 @@ export class ProcesoFinalService {
     return etapa;
   }
 
+  private calcularEstadoGeneral(
+    etapas: Array<{
+      estatus_tramite: {
+        id: number;
+        categoria: categoria_tramite;
+      };
+    }>,
+  ): 'Pendiente' | 'En proceso' | 'Finalizado' | 'Cancelado' | null {
+    const aplicables = etapas.filter(
+      (etapa) => etapa.estatus_tramite.categoria !== 'no_aplica',
+    );
+
+    if (aplicables.length === 0) {
+      return null;
+    }
+
+    const estados = aplicables.map((etapa) => etapa.estatus_tramite.id);
+
+    if (estados.every((id) => id === 8)) {
+      return 'Cancelado';
+    }
+
+    if (
+      estados.every((id) => id === 6 || id === 8) &&
+      estados.some((id) => id === 6)
+    ) {
+      return 'Finalizado';
+    }
+
+    if (estados.every((id) => id === 2)) {
+      return 'Pendiente';
+    }
+
+    return 'En proceso';
+  }
+
   private toClienteCard(cliente: {
     id: string;
     nombre: string;
     apellido_paterno: string;
     apellido_materno: string | null;
+    fecha_ingreso: Date | null;
     etapas_tramite: Array<{
       avance_porcentaje: number;
       fecha_compromiso: Date | null;
-      estatus_tramite: { categoria: categoria_tramite };
+      actualizado_el: Date | null;
+      estatus_tramite: {
+        id: number;
+        nombre: string;
+        categoria: categoria_tramite;
+      };
+      etapas_proceso: {
+        numero_paso: number;
+        nombre: string;
+      };
     }>;
   }) {
     const etapasContables = cliente.etapas_tramite.filter(
       (etapa) => etapa.estatus_tramite.categoria !== 'no_aplica',
     );
+    const fasesActivas = etapasContables
+      .filter((etapa) => [8, 9, 10].includes(etapa.etapas_proceso?.numero_paso))
+      .map((etapa) => ({
+        numero_paso: etapa.etapas_proceso!.numero_paso,
+        nombre: etapa.etapas_proceso!.nombre,
+        estatus: etapa.estatus_tramite.nombre,
+      }));
     const completadas = etapasContables.filter(
       (etapa) => etapa.estatus_tramite.categoria === 'completado',
     ).length;
@@ -851,8 +1007,18 @@ export class ProcesoFinalService {
         )
         .map((etapa) => etapa.fecha_compromiso!)
         .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+
+    const ultimaActualizacion =
+      etapasContables
+        .map((etapa) => etapa.actualizado_el)
+        .filter((fecha): fecha is Date => fecha !== null)
+        .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+
     return {
       cliente_id: cliente.id,
+      fases_activas: fasesActivas,
+      fecha_ingreso: cliente.fecha_ingreso,
+      ultima_actualizacion: ultimaActualizacion,
       nombre: [
         cliente.nombre,
         cliente.apellido_paterno,
@@ -862,6 +1028,7 @@ export class ProcesoFinalService {
         .join(' '),
       etapas_aplicables: etapasContables.length,
       etapas_completadas: completadas,
+      estado: this.calcularEstadoGeneral(cliente.etapas_tramite),
       avance_porcentaje: avance,
       proximo_compromiso: proximo,
     };
@@ -915,6 +1082,11 @@ export class ProcesoFinalService {
   }
 
   private dateSortKey(fecha: Date | null): number {
+    return fecha?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  }
+
+  private dateIngresoSortKey(fecha: Date | null): number {
+    // null al final en ambos sentidos (más recientes/antiguos) para orden estable.
     return fecha?.getTime() ?? Number.MAX_SAFE_INTEGER;
   }
 
