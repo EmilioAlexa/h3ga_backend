@@ -77,6 +77,8 @@ JWT_SECRET
 
 PORT
 
+DB_POOL_MAX (opcional): tamaño máximo del pool de conexiones a PostgreSQL por proceso. Entero de 1 a 20; por omisión 5. Un valor fuera de ese rango o no entero impide arrancar. Con una sola instancia y un despliegue que solapa dos procesos, 5 deja margen en una base con pocas conexiones.
+
 El archivo .env será utilizado únicamente en los entornos correspondientes y no deberá incorporarse al control de versiones.
 Se mantendrá un archivo .env.example como referencia para las variables necesarias.
 

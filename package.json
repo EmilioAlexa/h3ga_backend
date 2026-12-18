@@ -5,6 +5,10 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "engines": {
+    "node": "24.x"
+  },
+  "packageManager": "pnpm@10.34.9",
   "scripts": {
     "build": "nest build",
     "build:app-platform": "prisma generate && nest build",
