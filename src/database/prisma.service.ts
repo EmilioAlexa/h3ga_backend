@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '../generated/prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { leerDbPoolMax } from './pool-max';
 
 // Tablas con la columna orden_captura (listas del F1 y correcciones).
 export const ORDEN_CAPTURA_TABLAS = [
@@ -22,6 +23,7 @@ export class PrismaService
   const adapter = new PrismaPg({
     connectionString: process.env.DATABASE_URL!,
     options: '-c timezone=UTC',
+    max: leerDbPoolMax(process.env.DB_POOL_MAX),
   });
 
   super({
