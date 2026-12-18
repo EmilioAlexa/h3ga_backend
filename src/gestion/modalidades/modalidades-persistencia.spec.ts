@@ -29,7 +29,10 @@ describe('Protección de persistencia y compatibilidad', () => {
       visit(source);
     }
     expect(writes.length).toBeGreaterThan(0);
-    expect(new Set(writes)).toEqual(new Set(['src/gestion/modalidades/modalidades.service.ts']));
+    // El servicio de Modalidades es el único escritor autorizado de modalidades_aplicacion.
+expect(new Set(writes)).toEqual(new Set([
+  'src/gestion/modalidades/modalidades.service.ts',
+]));
   });
   it('SQL preparado es aditivo y no atribuye campos compartidos ni escribe Finanzas', () => {
     const raw = readFileSync('prisma/migrations/20261120120000_modalidades_seguimiento_independiente/migration.sql', 'utf8');

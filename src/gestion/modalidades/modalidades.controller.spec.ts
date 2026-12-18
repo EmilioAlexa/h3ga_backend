@@ -17,7 +17,7 @@ const base = `/api/gestion/modalidades/clientes/${id}/modalidades`;
 const secret = 'modalidades-http-test-secret-not-for-production';
 describe('Contratos HTTP de Modalidades y expediente', () => {
   let app: INestApplication, jwt: JwtService;
-  const service = { guardar: jest.fn().mockResolvedValue({ modalidades: [] }), actualizar: jest.fn().mockResolvedValue({ modalidad: 'modalidad_10' }), catalogos: jest.fn().mockResolvedValue({ fases: [], estatus: [] }), findClientes: jest.fn().mockResolvedValue({ data: [], pagination: {} }), cargarDocumento: jest.fn().mockResolvedValue({ id }), obtenerDocumento: jest.fn(), editarDocumento: jest.fn().mockResolvedValue({ id }), listarDocumentos: jest.fn().mockResolvedValue([]), eliminarDocumento: jest.fn().mockResolvedValue(undefined) };
+  const service = { guardar: jest.fn().mockResolvedValue({ modalidades: [] }), actualizar: jest.fn().mockResolvedValue({ modalidad: 'modalidad_10' }), catalogos: jest.fn().mockResolvedValue({ estatus: [] }), findClientes: jest.fn().mockResolvedValue({ data: [], pagination: {} }), cargarDocumento: jest.fn().mockResolvedValue({ id }), obtenerDocumento: jest.fn(), editarDocumento: jest.fn().mockResolvedValue({ id }), listarDocumentos: jest.fn().mockResolvedValue([]), eliminarDocumento: jest.fn().mockResolvedValue(undefined) };
   const token = (rol = 'asesor') => jwt.sign({ sub: rol });
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -124,6 +124,7 @@ describe('Contratos HTTP de Modalidades y expediente', () => {
   it('Swagger registra rutas, seguridad, DTO y formatos de carga', () => {
     const doc = SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth(undefined, 'jwt').build());
     expect(doc.paths['/api/gestion/modalidades/clientes/{clienteId}/modalidades'].put?.security).toEqual([{ jwt: [] }]);
+    expect(doc.paths['/api/gestion/modalidades/clientes'].get?.parameters?.map((p:any)=>p.name)).toEqual(expect.arrayContaining(['q','modalidad','combinacion','estatus_id','fecha_desde','fecha_hasta']));
     expect(doc.paths['/api/gestion/modalidades/clientes/{clienteId}/modalidades/{modalidad}'].patch?.requestBody).toBeDefined();
     expect(doc.paths['/api/gestion/modalidades/clientes/{clienteId}/modalidades/{modalidad}/documentos'].post?.requestBody).toHaveProperty('content.multipart/form-data');
     expect(doc.paths['/api/gestion/modalidades/clientes/{clienteId}/modalidades/{modalidad}/documentos/{documentoId}'].delete?.responses).toHaveProperty('204');
