@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 export const MODALIDADES = [
   'modalidad_10',
@@ -53,14 +50,15 @@ export const ESTADOS_SEGUIMIENTO = [
   ...ESTADOS_ALTERNATIVOS,
 ] as const;
 
-export type NombreEstatusSeguimiento =
-  (typeof ESTADOS_SEGUIMIENTO)[number];
+export type NombreEstatusSeguimiento = (typeof ESTADOS_SEGUIMIENTO)[number];
+
+export const ESTADOS_LEGIBLES = [...ESTADOS_SEGUIMIENTO, 'No aplica'] as const;
+
+export type NombreEstatusLegible = (typeof ESTADOS_LEGIBLES)[number];
 
 export function assertAsesor(user: UsuarioModalidades) {
   if (user.roles?.nombre !== 'asesor') {
-    throw new ForbiddenException(
-      'Operación exclusiva del asesor',
-    );
+    throw new ForbiddenException('Operación exclusiva del asesor');
   }
 }
 
@@ -82,15 +80,11 @@ export function validarSeleccion(
   values: readonly string[],
 ): Modalidad | 'mixto' {
   if (!Array.isArray(values)) {
-    throw new BadRequestException(
-      'La selección de modalidades es inválida',
-    );
+    throw new BadRequestException('La selección de modalidades es inválida');
   }
 
   if (values.length < 1 || values.length > 2) {
-    throw new BadRequestException(
-      'Seleccione una o dos modalidades',
-    );
+    throw new BadRequestException('Seleccione una o dos modalidades');
   }
 
   if (new Set(values).size !== values.length) {
@@ -105,14 +99,10 @@ export function validarSeleccion(
     modalidades.includes('modalidad_10') &&
     modalidades.includes('modalidad_40')
   ) {
-    throw new BadRequestException(
-      'M10 y M40 no pueden coexistir',
-    );
+    throw new BadRequestException('M10 y M40 no pueden coexistir');
   }
 
-  return modalidades.length === 2
-    ? 'mixto'
-    : modalidades[0];
+  return modalidades.length === 2 ? 'mixto' : modalidades[0];
 }
 
 export function seleccionActual(row: {
@@ -120,41 +110,32 @@ export function seleccionActual(row: {
   aplica_m40: boolean;
   aplica_m40r: boolean;
 }): Modalidad[] {
-  return MODALIDADES.filter(
-    (m) => row[CAMPOS[m].aplica],
-  );
+  return MODALIDADES.filter((m) => row[CAMPOS[m].aplica]);
 }
 
 export function estadoGeneral(
-  estados: NombreEstatusSeguimiento[],
-):
-  | 'CANCELADO'
-  | 'FINALIZADO'
-  | 'PENDIENTE'
-  | 'EN PROCESO'
-  | null {
-  if (estados.length === 0) return null;
+  estados: NombreEstatusLegible[],
+): 'CANCELADO' | 'FINALIZADO' | 'PENDIENTE' | 'EN PROCESO' | null {
+  const aplicables = estados.filter((e) => e !== 'No aplica');
 
-  const todosCancelados = estados.every(
-    (e) => e === 'Cancelado',
-  );
+  if (aplicables.length === 0) return null;
+
+  const todosCancelados = aplicables.every((e) => e === 'Cancelado');
 
   if (todosCancelados) return 'CANCELADO';
 
-  const todosFinalizadosOCancelados = estados.every(
+  const todosFinalizadosOCancelados = aplicables.every(
     (e) => e === 'Finalizado' || e === 'Cancelado',
   );
 
   if (
     todosFinalizadosOCancelados &&
-    estados.some((e) => e === 'Finalizado')
+    aplicables.some((e) => e === 'Finalizado')
   ) {
     return 'FINALIZADO';
   }
 
-  const todosPorIniciar = estados.every(
-    (e) => e === 'Por iniciar',
-  );
+  const todosPorIniciar = aplicables.every((e) => e === 'Por iniciar');
 
   if (todosPorIniciar) return 'PENDIENTE';
 
@@ -171,45 +152,55 @@ export function modalidadDeEtapa(
 
   const match = MODALIDADES.find(
     (m) =>
-      CAMPOS[m].paso === etapa.numero_paso &&
-      CAMPOS[m].etapa === etapa.nombre,
+      CAMPOS[m].paso === etapa.numero_paso && CAMPOS[m].etapa === etapa.nombre,
   );
 
   return match ?? null;
 }
 
+export function hoyCancun(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Cancun',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 export function clasificarFecha(
   fecha: Date,
-  now: Date,
-): 'futuro' | 'vencido' {
-  return fecha.getTime() <
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate(),
-    )
-    ? 'vencido'
-    : 'futuro';
+  now = new Date(),
+): 'vencido' | 'hoy' | 'futuro' {
+  const day = fecha.toISOString().slice(0, 10);
+  const today = hoyCancun(now);
+
+  return day < today ? 'vencido' : day === today ? 'hoy' : 'futuro';
 }
 
 export function clasificarEvento(
   fecha: Date,
   hora: Date | null,
-  now: Date,
-): 'futuro' | 'vencido' {
+  now = new Date(),
+): 'vencido' | 'hoy' | 'futuro' {
   if (!hora) return clasificarFecha(fecha, now);
 
-  const fechaHora = new Date(
-    Date.UTC(
-      fecha.getUTCFullYear(),
-      fecha.getUTCMonth(),
-      fecha.getUTCDate(),
-      hora.getUTCHours(),
-      hora.getUTCMinutes(),
-      hora.getUTCSeconds(),
-      hora.getUTCMilliseconds(),
-    ),
-  );
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Cancun',
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(now);
 
-  return fechaHora < now ? 'vencido' : 'futuro';
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+
+  const localNow = `${hoyCancun(now)}T${part('hour')}:${part('minute')}:${part('second')}`;
+
+  const eventoCivil = `${fecha.toISOString().slice(0, 10)}T${hora.toISOString().slice(11, 19)}`;
+
+  return eventoCivil < localNow ? 'vencido' : 'futuro';
 }

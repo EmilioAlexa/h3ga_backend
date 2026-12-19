@@ -47,13 +47,19 @@ Body (campos admitidos; al menos uno):
 - `motivo_rechazo` (opcional, string): **obligatorio cuando el estatus nuevo es `Bloqueado`** (regla compartida de etapas). No se exige para Cancelado/Detenido.
 - `fecha_cita_imss` (opcional, date|null): se conserva en `modalidades_seguimiento` (comportamiento existente).
 - `ultimo_salario_diario_registrado` (opcional, decimal string|null): se conserva en `modalidades_seguimiento`.
-- No acepta `fase_id` ni campos de avance manual.
+- `avance_porcentaje` (opcional, int): admite valores de 0 a 100, sujetos a las reglas compartidas de avance de Etapas.
+- No acepta `fase_id` ni permite modificar `fecha_compromiso`.
 
 Efectos al cambiar estatus:
 - Actualiza `etapas_tramite.estatus_id` (y avance/fechas según reglas compartidas).
 - Registra historial en `etapas_tramite_historial`.
-- Reutiliza reglas compartidas de avance (`calcularAvance`), reactivación (`esReactivacion`), fecha completada, y reapertura de avisos en reactivación.
-- Para transición a En proceso* con avance previo fuera de rango, usa `avance_min` del catálogo `estatus_tramite` (fallback `AVANCE_EN_PROCESO_MIN`).
+- Reutiliza las funciones compartidas `calcularAvance` y `esReactivacion`.
+- Por iniciar establece avance 10 y Finalizado establece avance 100.
+- Los estados En proceso requieren un avance entero entre 20 y 90. Si el avance resultante está fuera de rango, se rechaza la operación.
+- Al transicionar a Finalizado, registra la fecha local de Cancún en `fecha_completada`.
+- No reabre avisos indiscriminadamente al cambiar estatus, avance o fecha de cita IMSS.
+- La reapertura asociada a cambios de `fecha_compromiso` no corresponde a Modalidades, porque este módulo no permite modificar dicho campo.
+- La lógica de transición se mantiene temporalmente duplicada respecto a Etapas por acuerdo del PR #132.
 - Bloqueo por cliente (FOR UPDATE) y bloqueo de fila de etapa (FOR UPDATE) dentro de transacción.
 
 ## Respuesta de seguimiento (resumen)
@@ -90,3 +96,8 @@ Cada modalidad seleccionada expone:
 - Cita IMSS y salario conservados.
 - Operaciones documentales de Modalidades sin cambio funcional.
 - Seguridad: JWT + `RolesGuard` + `@Roles('asesor')`, pertenencia del cliente al asesor.
+- Retirar o sustituir modalidades previamente asignadas se rechaza con HTTP 409.
+- Se permite agregar una segunda modalidad compatible sin reiniciar el seguimiento existente.
+- Las únicas combinaciones dobles permitidas son M40R + M10 y M40R + M40.
+- Los clientes pausados no admiten modificaciones mediante PUT ni PATCH (HTTP 409).
+- Las citas IMSS se clasifican como vencidas, de hoy o futuras utilizando la zona horaria America/Cancun.

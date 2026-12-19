@@ -9,11 +9,14 @@ export class GuardarModalidadesDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(2) @ArrayUnique() @IsIn(MODALIDADES, { each: true })
   modalidades: Modalidad[];
 }
-
 export class ActualizarModalidadDto {
   @ApiPropertyOptional({ minimum: 1, maximum: 32767, description: 'ID real de estatus_tramite (catálogo compartido). No se permite No aplica.' })
   @ValidateIf((_, v) => v !== undefined) @IsInt() @Min(1) @Max(32767)
   estatus_id?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 100, description: 'Porcentaje de avance sujeto a las reglas compartidas de etapas.' })
+  @ValidateIf((_, v) => v !== undefined) @IsInt() @Min(0) @Max(100)
+  avance_porcentaje?: number;
 
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Motivo requerido cuando el estatus nuevo es Bloqueado (regla compartida de etapas).' })
   @IsOptional() @IsString() @MaxLength(1000)
@@ -27,7 +30,6 @@ export class ActualizarModalidadDto {
   @IsOptional() @IsString() @Matches(/^\d{1,8}(\.\d{1,2})?$/)
   ultimo_salario_diario_registrado?: string | null;
 }
-
 export class QueryModalidadesClientesDto {
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
   @ApiPropertyOptional({ default: 20, maximum: 100 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 20;
@@ -39,7 +41,6 @@ export class QueryModalidadesClientesDto {
   @ApiPropertyOptional({ format: 'date' }) @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) fecha_hasta?: string;
   @ApiPropertyOptional({ enum: ['nombre', 'ingreso'], default: 'nombre' }) @IsOptional() @IsIn(['nombre', 'ingreso']) orden: 'nombre' | 'ingreso' = 'nombre';
 }
-
 export class QueryModalidadesAgendaDto {
   @ApiPropertyOptional({ format: 'uuid' }) @IsOptional() @IsUUID() cliente_id?: string;
   @ApiPropertyOptional({ format: 'date' }) @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) fecha_desde?: string;

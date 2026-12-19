@@ -23,6 +23,7 @@ import {
   QueryModalidadesAgendaDto,
   QueryModalidadesClientesDto,
 } from './dto/modalidades.dto';
+
 import {
   assertAsesor,
   CAMPOS,
@@ -30,6 +31,7 @@ import {
   clasificarFecha,
   estadoGeneral,
   ESTADOS_ALTERNATIVOS,
+  ESTADOS_LEGIBLES,
   ESTADOS_SEGUIMIENTO,
   modalidadDeEtapa,
   modalidadValida,
@@ -40,11 +42,11 @@ import {
 } from './modalidades.rules';
 import type {
   Modalidad,
-  NombreEstatusSeguimiento,
+  NombreEstatusLegible,
   UsuarioModalidades,
 } from './modalidades.rules';
+
 import {
-  AVANCE_EN_PROCESO_MIN,
   AvanceInvalidoError,
   calcularAvance,
   esReactivacion,
@@ -106,13 +108,6 @@ type EtapaModalidadRow = {
     nombre: string;
     categoria: string;
   };
-};
-type EstatusCatalogo = {
-  id: number;
-  nombre: string;
-  categoria: string;
-  terminal: boolean;
-  alternativo: boolean;
 };
 
 @Injectable()
@@ -687,28 +682,25 @@ export class ModalidadesService {
     }
   }
 
-  private nombreEstatus(
-    id: number | null | undefined,
-    catalogos: { estatus: EstatusCatalogo[] },
-  ): NombreEstatusSeguimiento | null {
-    if (id === null || id === undefined) return null;
-    const nombre = catalogos.estatus.find((e) => e.id === id)?.nombre;
+  private nombreEstatus(etapa: EtapaModalidadRow): NombreEstatusLegible | null {
+    const nombre = etapa.estatus_tramite?.nombre;
+
     if (!nombre) return null;
-    return (ESTADOS_SEGUIMIENTO as readonly string[]).includes(nombre)
-      ? (nombre as NombreEstatusSeguimiento)
+
+    return (ESTADOS_LEGIBLES as readonly string[]).includes(nombre)
+      ? (nombre as NombreEstatusLegible)
       : null;
   }
 
   private resumen(
-    row: Aplicacion,
-    etapas: Partial<Record<Modalidad, EtapaModalidadRow | null>>,
-    catalogos: Awaited<ReturnType<ModalidadesService['catalogos']>>,
-  ) {
+  row: Aplicacion,
+  etapas: Partial<Record<Modalidad, EtapaModalidadRow | null>>,
+) {
     const modalidades = seleccionActual(row).map((m) => {
       const etapa = etapas[m];
       if (!etapa)
         throw new NotFoundException('Etapa de la modalidad no encontrada');
-      const nombre = this.nombreEstatus(etapa.estatus_id, catalogos);
+      const nombre = this.nombreEstatus(etapa);
       if (!nombre)
         throw new ConflictException(
           'La modalidad contiene un estatus fuera del catálogo compartido compatible',
@@ -754,11 +746,29 @@ export class ModalidadesService {
     await this.cliente(clienteId, user);
     const row = await this.aplicacion(clienteId, this.prisma, user.id);
     if (!row) return null;
-    const [cats, etapas] = await Promise.all([
+    const [, etapas] = await Promise.all([
       this.catalogos(user),
       this.obtenerEtapasSeleccionadas(clienteId, row, this.prisma),
     ]);
-    return this.resumen(row, etapas, cats);
+    return this.resumen(row, etapas);
+  }
+
+  private async validarClienteNoPausado(
+    clienteId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    const cliente = await tx.clientes.findFirst({
+      where: { id: clienteId },
+      select: { pausado: true },
+    });
+
+    if (!cliente) {
+      throw new NotFoundException('Cliente no encontrado');
+    }
+
+    if (cliente.pausado) {
+      throw new ConflictException('El cliente está pausado');
+    }
   }
 
   async guardar(
@@ -770,7 +780,20 @@ export class ModalidadesService {
     const tipo = validarSeleccion(dto.modalidades);
 
     return this.conBloqueo(clienteId, user, async (tx) => {
+      await this.validarClienteNoPausado(clienteId, tx);
+
       const original = await this.aplicacion(clienteId, tx);
+
+      if (
+    original &&
+    seleccionActual(original).some(
+      (m) => !dto.modalidades.includes(m),
+    )
+  ) {
+    throw new ConflictException(
+      'Retirar o sustituir modalidades requiere una política aprobada',
+    );
+  }
 
       const diagnostico = await tx.diagnostico_especializado.findUnique({
         where: { cliente_id: clienteId },
@@ -782,8 +805,8 @@ export class ModalidadesService {
           'Se requiere el diagnóstico especializado del cliente',
         );
 
-      const cats = await this.catalogos(user, tx);
-      const now = new Date();
+      await this.catalogos(user, tx);
+const now = new Date();
 
       const flags = {
         aplica_m10: dto.modalidades.includes('modalidad_10'),
@@ -849,7 +872,7 @@ export class ModalidadesService {
         tx,
       );
 
-      return this.resumen(actual, etapas, cats);
+      return this.resumen(actual, etapas);
     });
   }
 
@@ -863,6 +886,7 @@ export class ModalidadesService {
     const m = modalidadValida(modalidad);
     const allowed = [
       'estatus_id',
+      'avance_porcentaje',
       'fecha_cita_imss',
       'ultimo_salario_diario_registrado',
       'motivo_rechazo',
@@ -872,11 +896,21 @@ export class ModalidadesService {
       Object.keys(dto).some((k) => !allowed.includes(k))
     )
       throw new BadRequestException('Campos de seguimiento no admitidos');
+    if (
+      dto.avance_porcentaje !== undefined &&
+      (!Number.isInteger(dto.avance_porcentaje) ||
+        dto.avance_porcentaje < 0 ||
+        dto.avance_porcentaje > 100)
+    )
+      throw new BadRequestException('Porcentaje de avance inválido');
+
     return this.conBloqueo(clienteId, user, async (tx) => {
+      await this.validarClienteNoPausado(clienteId, tx);
+
       const row = await this.aplicacion(clienteId, tx);
       if (!row?.[CAMPOS[m].aplica])
         throw new NotFoundException('Modalidad no seleccionada');
-      const cats = await this.catalogos(user, tx);
+      await this.catalogos(user, tx);
       const etapa = await this.asegurarEtapaModalidad(clienteId, m, tx);
       await tx.$queryRaw`SELECT id FROM etapas_tramite WHERE id = ${etapa.id}::uuid FOR UPDATE`;
       const etapaActual = (await tx.etapas_tramite.findUnique({
@@ -899,17 +933,24 @@ export class ModalidadesService {
         throw new NotFoundException('Etapa de la modalidad no encontrada');
 
       const todos = await tx.estatus_tramite.findMany({
-        select: { id: true, nombre: true, avance_min: true },
+        select: { id: true, nombre: true },
       });
-      const nombrePorId = new Map(
-        todos.map((e: any) => [e.id, e.nombre as NombreEstatus]),
-      );
-      const avanceMinPorId = new Map(
-        todos.map((e: any) => [e.id, e.avance_min as number | null]),
-      );
 
-      if (dto.estatus_id !== undefined) {
-        const nombreSolicitado = nombrePorId.get(dto.estatus_id);
+      const nombrePorId = new Map(
+        todos.map((e) => [e.id, e.nombre as NombreEstatus]),
+      );
+      // Mantener las reglas de transición de estatus equivalentes
+// a las de EtapasService.cambiarEstatus.
+// Por acuerdo del PR #132, no se modifica el módulo de Etapas.
+// del PR #132, para evitar modificaciones fuera de Modalidades.
+// Ambos módulos deben conservar las mismas reglas de avance,
+// fecha_completada y reapertura de avisos.
+// La unificación se realizará en un PR independiente.
+
+      if (dto.estatus_id !== undefined || dto.avance_porcentaje !== undefined) {
+        const estatusId =
+          dto.estatus_id === undefined ? etapaActual.estatus_id : dto.estatus_id;
+        const nombreSolicitado = nombrePorId.get(estatusId);
         if (!nombreSolicitado)
           throw new BadRequestException('Estatus inexistente');
         if (
@@ -925,54 +966,47 @@ export class ModalidadesService {
           throw new ConflictException(
             'La etapa de la modalidad tiene un estatus incompatible',
           );
-        const cambiaEstatus = dto.estatus_id !== etapaActual.estatus_id;
+        const cambiaEstatus = estatusId !== etapaActual.estatus_id;
 
-        const motivo =
-          dto.motivo_rechazo !== undefined
-            ? dto.motivo_rechazo?.trim()
-            : etapaActual.motivo_rechazo?.trim();
+        const motivo = dto.motivo_rechazo?.trim();
 
-        if (nuevo === 'Bloqueado' && !motivo) {
+        if (cambiaEstatus && nuevo === 'Bloqueado' && !motivo) {
           throw new BadRequestException('Bloqueado requiere motivo_rechazo.');
         }
         const cambios: Prisma.etapas_tramiteUncheckedUpdateInput = {
           actualizado_el: new Date(),
         };
-        if (cambiaEstatus) {
+        if (cambiaEstatus || dto.avance_porcentaje !== undefined) {
           try {
             cambios.avance_porcentaje = calcularAvance({
               estatusNuevo: nuevo,
               avancePrevio: etapaActual.avance_porcentaje,
+              avanceSolicitado: dto.avance_porcentaje,
             });
           } catch (error) {
             if (error instanceof AvanceInvalidoError) {
-              if (
-                [
-                  'En proceso cliente',
-                  'En proceso asesor',
-                  'En proceso Instituto',
-                ].includes(nuevo)
-              ) {
-                const min = avanceMinPorId.get(dto.estatus_id);
-                cambios.avance_porcentaje =
-                  typeof min === 'number' ? min : AVANCE_EN_PROCESO_MIN;
-              } else {
-                throw new BadRequestException(error.message);
-              }
-            } else throw error;
+              throw new BadRequestException(error.message);
+            }
+
+            throw error;
           }
-          cambios.estatus_id = dto.estatus_id;
-          if (nuevo === 'Finalizado')
+        }
+        if (cambiaEstatus) {
+          cambios.estatus_id = estatusId;
+
+          if (nuevo === 'Finalizado') {
             cambios.fecha_completada = new Date(
               `${fechaLocal(this.reloj.ahora())}T00:00:00.000Z`,
             );
-          if (nuevo !== 'Finalizado' && anterior === 'Finalizado')
-            cambios.fecha_completada = null;
-          if (esReactivacion(anterior, nuevo))
+          }
+
+          if (esReactivacion(anterior, nuevo)) {
             cambios.reactivado_en = new Date();
+          }
         }
-        if (nuevo === 'Bloqueado') {
-          cambios.motivo_rechazo = motivo ?? null;
+
+        if (cambiaEstatus && nuevo === 'Bloqueado') {
+          cambios.motivo_rechazo = motivo;
         }
         await tx.etapas_tramite.update({
           where: { id: etapaActual.id },
@@ -983,18 +1017,12 @@ export class ModalidadesService {
             data: {
               etapa_tramite_id: etapaActual.id,
               estatus_anterior_id: etapaActual.estatus_id,
-              estatus_nuevo_id: dto.estatus_id,
+              estatus_nuevo_id: estatusId,
               motivo_rechazo: nuevo === 'Bloqueado' ? (motivo ?? null) : null,
               cambiado_por: user.id,
               fecha_cambio: new Date(),
             },
           });
-          if (esReactivacion(anterior, nuevo)) {
-            await tx.avisos.updateMany({
-              where: { etapa_tramite_id: etapaActual.id, atendido: true },
-              data: { atendido: false, fecha_atencion: null },
-            });
-          }
         }
       }
 
@@ -1041,7 +1069,7 @@ export class ModalidadesService {
         actual,
         tx,
       );
-      return this.resumen(actual, etapas, cats).modalidades.find(
+      return this.resumen(actual, etapas).modalidades.find(
         (s) => s.modalidad === m,
       )!;
     });
@@ -1108,15 +1136,15 @@ export class ModalidadesService {
     const filtro: Prisma.modalidades_aplicacionWhereInput = {
       ...(q.combinacion === 'mixto'
         ? {
-    AND: [
-      {
-        OR: [
-          { aplica_m10: true, aplica_m40: false, aplica_m40r: true },
-          { aplica_m10: false, aplica_m40: true, aplica_m40r: true },
-        ],
-      },
-    ],
-  }
+            AND: [
+              {
+                OR: [
+                  { aplica_m10: true, aplica_m40: false, aplica_m40r: true },
+                  { aplica_m10: false, aplica_m40: true, aplica_m40r: true },
+                ],
+              },
+            ],
+          }
         : q.combinacion
           ? {
               aplica_m40r: true,
@@ -1189,7 +1217,7 @@ export class ModalidadesService {
           apps[0],
           this.prisma,
         );
-        return { ...cliente, seguimiento: this.resumen(apps[0], etapas, cats) };
+        return { ...cliente, seguimiento: this.resumen(apps[0], etapas) };
       }),
     );
     return {
@@ -1425,7 +1453,7 @@ export class ModalidadesService {
 
   async indicadores(user: UsuarioModalidades) {
     assertAsesor(user);
-    const [apps, cats, agenda] = await Promise.all([
+    const [apps, , agenda] = await Promise.all([
       this.prisma.modalidades_aplicacion.findMany({
         where: { clientes: { asesor_id: user.id } },
         include: appInclude,
@@ -1452,12 +1480,13 @@ export class ModalidadesService {
       for (const m of seleccionActual(app)) {
         cantidades[m]++;
         const etapa = etapas[m];
-        const estatus = etapa
-          ? cats.estatus.find((e) => e.id === etapa.estatus_id)
-          : null;
-        const key = estatus ? estatus.nombre : 'sin_estatus';
+        const nombre = etapa ? this.nombreEstatus(etapa) : null;
+
+        const key = nombre ?? 'sin_estatus';
+
         porEstatus[key] = (porEstatus[key] ?? 0) + 1;
-        if (estatus?.terminal) concluidas++;
+
+        if (nombre === 'Finalizado') concluidas++;
       }
     }
     return {
